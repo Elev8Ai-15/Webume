@@ -29,7 +29,15 @@ export interface Metric {
   label: string;
 }
 
+export interface CareerStory {
+  title: string;
+  detail: string;
+  outcome: string;
+}
+
 export interface Experience {
+  projects?: CareerStory[];
+  challenges?: CareerStory[];
   id?: string;
   company: string;
   companyInfo: CompanyInfo;

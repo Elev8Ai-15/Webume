@@ -1,3 +1,11 @@
+import {
+  getApprovedTestimonialsForUser,
+  getMediaForUser,
+  getMilestonesForUser,
+} from "@/lib/repositories/career.repository";
+import { TestimonialsDisplay } from "@/components/portfolio/testimonials-display";
+import { GalleryDisplay } from "@/components/portfolio/gallery-display";
+import { MilestonesTimeline } from "@/components/portfolio/milestones-timeline";
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import Link from "next/link";
@@ -40,14 +48,18 @@ export default async function ProfilePage() {
     );
   }
 
+  const [testimonials, media, milestones] = await Promise.all([
+    getApprovedTestimonialsForUser(user.id),
+    getMediaForUser(user.id),
+    getMilestonesForUser(user.id),
+  ]);
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Profile</h1>
           <p className="text-muted-foreground">
-            Preview your career portfolio. Your public page also includes any
-            published gallery items and approved testimonials.
+            Review your contact details, chapters and evidence before sharing.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -79,6 +91,14 @@ export default async function ProfilePage() {
         profilePhoto={user.profilePhoto}
         profileHref="/profile"
       />
+      <MilestonesTimeline
+        milestones={milestones.map((m) => ({
+          ...m,
+          company: m.experience?.company ?? null,
+        }))}
+      />
+      <TestimonialsDisplay testimonials={testimonials} />
+      <GalleryDisplay media={media} accentColor="var(--primary)" />
     </div>
   );
 }

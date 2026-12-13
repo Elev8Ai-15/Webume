@@ -16,8 +16,9 @@ export const PLANS: Record<string, Plan> = {
     features: [
       "Your living profile, forever",
       "Public link to share anywhere",
-      "Resume import (PDF) or build by hand",
-      "Manual editing of your career details",
+      "Resume import (PDF, DOCX or TXT) or build by hand",
+      "Career Tree and guided interviewer",
+      "Profile view counts and QR sharing",
     ],
     limits: { tailoredResumes: 0, profiles: 1 },
   },
@@ -28,11 +29,11 @@ export const PLANS: Record<string, Plan> = {
     priceId: process.env.STRIPE_PRO_PRICE_ID ?? null,
     features: [
       "Everything in Free",
-      "AI Resume Tailor: rewrite your profile for any job posting",
+      "AI resume tailoring, cover letters and interview practice",
       "ATS-ready resume download (PDF)",
-      "Profile view counts",
+      "Up to 10 application drafts per 24 hours",
     ],
-    limits: { tailoredResumes: -1, profiles: -1 },
+    limits: { tailoredResumes: 10, profiles: 1 },
   },
 };
 

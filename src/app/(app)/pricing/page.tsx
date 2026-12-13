@@ -3,7 +3,7 @@ import { Separator } from "@/components/ui/separator";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { getUserByClerkId } from "@/lib/repositories/user.repository";
-import { PLANS } from "@/lib/stripe/plans";
+import { PLANS, isPremiumUser } from "@/lib/stripe/plans";
 import { PlanButton, BillingPortalButton } from "./plan-button";
 
 export default async function PricingPage({
@@ -14,7 +14,9 @@ export default async function PricingPage({
   const { checkout } = await searchParams;
   const { userId } = await auth();
   const user = userId ? await getUserByClerkId(userId) : null;
-  const currentPlan = user?.subscription?.planId ?? "free";
+  const currentPlan = isPremiumUser(user?.subscription)
+    ? user?.subscription?.planId
+    : "free";
 
   return (
     <div className="space-y-6">

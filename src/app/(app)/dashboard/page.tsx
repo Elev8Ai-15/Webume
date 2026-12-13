@@ -21,7 +21,9 @@ export default async function DashboardPage() {
   const profile = result?.profileData;
   const hasProfile = !!profile;
   const live = !!(hasProfile && user?.isPublic && user.slug);
-  const plan = user?.subscription?.planId ?? "free";
+  const plan = isPremiumUser(user?.subscription)
+    ? user?.subscription?.planId
+    : "free";
   const firstName = (profile?.basics.name || user?.name || "")
     .trim()
     .split(" ")[0];
@@ -34,8 +36,9 @@ export default async function DashboardPage() {
     },
     {
       title: "Shape your career story",
-      detail: "Review your roles, skills, and the results behind them.",
-      href: "/profile/edit",
+      detail:
+        "Talk through a project or challenge with the career interviewer.",
+      href: "/career-tree",
       done: !!profile?.experience.length,
     },
     {

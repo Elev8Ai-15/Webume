@@ -1,10 +1,11 @@
 "use client";
 
 import Image from "next/image";
-import { useActionState, useTransition } from "react";
+import { useActionState, useState, useTransition } from "react";
 import {
   uploadMediaAsset,
   deleteMediaAsset,
+  selectPortrait,
 } from "@/lib/actions/media.actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +24,7 @@ interface MediaAsset {
 }
 
 interface Props {
+  portrait: string | null;
   media: MediaAsset[];
   experiences: { id: string; company: string; role: string }[];
 }
@@ -37,7 +39,8 @@ const KIND_OPTIONS = [
 
 type UploadState = ActionState<{ id: string; url: string }> | null;
 
-export function GalleryManager({ media, experiences }: Props) {
+export function GalleryManager({ media, experiences, portrait }: Props) {
+  const [note, setNote] = useState("");
   const [state, action, isPending] = useActionState<UploadState, FormData>(
     async (_prev, formData) => uploadMediaAsset(formData),
     null,
@@ -45,9 +48,15 @@ export function GalleryManager({ media, experiences }: Props) {
   const [isDeleting, startDelete] = useTransition();
 
   function handleDelete(id: string) {
-    if (!confirm("Delete this photo?")) return;
-    startDelete(() => {
-      deleteMediaAsset(id);
+    if (
+      !confirm(
+        "Permanently delete this photo from the gallery and file storage?",
+      )
+    )
+      return;
+    startDelete(async () => {
+      const r = await deleteMediaAsset(id);
+      setNote(r.success ? "Photo removed." : r.error);
     });
   }
 
@@ -141,6 +150,9 @@ export function GalleryManager({ media, experiences }: Props) {
         </CardContent>
       </Card>
 
+      <p role="status" className="text-sm">
+        {note}
+      </p>
       {media.length === 0 ? (
         <p className="text-sm text-muted-foreground">No photos yet.</p>
       ) : (
@@ -175,6 +187,22 @@ export function GalleryManager({ media, experiences }: Props) {
                     {asset.caption}
                   </p>
                 )}
+                <button
+                  className="block min-h-10 text-left text-sm text-primary hover:underline"
+                  disabled={isDeleting}
+                  onClick={() =>
+                    startDelete(async () => {
+                      const r = await selectPortrait(
+                        portrait === asset.url ? null : asset.id,
+                      );
+                      setNote(r.success ? "Portrait updated." : r.error);
+                    })
+                  }
+                >
+                  {portrait === asset.url
+                    ? "Use initials instead"
+                    : "Use as portrait"}
+                </button>
                 <button
                   onClick={() => handleDelete(asset.id)}
                   disabled={isDeleting}

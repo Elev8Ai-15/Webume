@@ -7,6 +7,7 @@ import {
   FileUp,
   BookOpen,
   Images,
+  GitBranch,
   Milestone,
   ScanText,
   WandSparkles,
@@ -22,6 +23,7 @@ const groups = [
     items: [
       { label: "Overview", href: "/dashboard", icon: LayoutDashboard },
       { label: "Profile", href: "/profile", icon: BookOpen },
+      { label: "Career Tree", href: "/career-tree", icon: GitBranch },
       { label: "Resume import", href: "/resume", icon: FileUp },
       { label: "Gallery", href: "/gallery", icon: Images },
       { label: "Testimonials", href: "/testimonials", icon: BookOpen },

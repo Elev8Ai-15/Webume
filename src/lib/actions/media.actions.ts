@@ -2,7 +2,7 @@
 
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
-import { put } from "@vercel/blob";
+import { put, del } from "@vercel/blob";
 import { db } from "@/lib/db";
 import type { ActionState } from "@/lib/types/actions";
 
@@ -88,9 +88,55 @@ export async function deleteMediaAsset(assetId: string): Promise<ActionState> {
   if (asset.userId !== author.id)
     return { success: false, error: "Not authorized" };
 
-  await db.mediaAsset.delete({ where: { id: assetId } });
+  try {
+    const url = new URL(asset.url);
+    if (
+      url.protocol !== "https:" ||
+      !url.hostname.endsWith(".public.blob.vercel-storage.com") ||
+      !url.pathname.startsWith(`/gallery/${author.id}/`)
+    )
+      return {
+        success: false,
+        error: "This legacy image requires a storage review before removal.",
+      };
+    await del(asset.url);
+    await db.$transaction([
+      db.user.updateMany({
+        where: { id: author.id, profilePhoto: asset.url },
+        data: { profilePhoto: null },
+      }),
+      db.mediaAsset.deleteMany({ where: { id: assetId, userId: author.id } }),
+    ]);
+  } catch {
+    return {
+      success: false,
+      error: "Couldn’t finish removing this photo. Please retry.",
+    };
+  }
+  revalidatePath("/profile", "layout");
   revalidatePath("/gallery");
   if (author.slug) revalidatePath(`/p/${author.slug}`, "layout");
   return { success: true, data: undefined };
 }
 
+export async function selectPortrait(
+  assetId: string | null,
+): Promise<ActionState> {
+  const owner = await requireAuthor();
+  if (!owner) return { success: false, error: "Not authenticated" };
+  const asset = assetId
+    ? await db.mediaAsset.findFirst({
+        where: { id: assetId, userId: owner.id },
+      })
+    : null;
+  if (assetId !== null && !asset)
+    return { success: false, error: "Choose a photo from your gallery." };
+  await db.user.update({
+    where: { id: owner.id },
+    data: { profilePhoto: asset?.url ?? null },
+  });
+  revalidatePath("/profile", "layout");
+  revalidatePath("/gallery");
+  revalidatePath(`/p/${owner.slug}`, "layout");
+  return { success: true, data: undefined };
+}

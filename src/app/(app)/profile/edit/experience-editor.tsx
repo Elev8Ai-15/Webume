@@ -1,5 +1,13 @@
 "use client";
 
+import Link from "next/link";
+import { Interviewer } from "./interviewer";
+import { Stories, Routine } from "./chapter-fields";
+import type {
+  Experience,
+  CareerStory,
+  DayInLifeEntry,
+} from "@/lib/types/profile";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -15,22 +23,20 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
-export interface ExperienceRow {
-  id: string;
-  company: string;
-  role: string;
-  startDate: string;
-  endDate: string;
-  description: string;
-  responsibilities: string[];
-  metrics: { value: string; label: string }[];
-}
-
+export type ExperienceRow = Experience & { id: string };
 interface Props {
   experiences: ExperienceRow[];
+  live: boolean;
+  preview: boolean;
+  provider: string | null;
 }
 
-export function ExperienceEditor({ experiences }: Props) {
+export function ExperienceEditor({
+  experiences,
+  live,
+  preview,
+  provider,
+}: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -72,8 +78,8 @@ export function ExperienceEditor({ experiences }: Props) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">Experience</h2>
-        {!adding && (
+        <h2 className="text-lg font-semibold">Career chapters</h2>
+        {!adding && !editingId && (
           <Button
             variant="outline"
             onClick={() => {
@@ -81,7 +87,7 @@ export function ExperienceEditor({ experiences }: Props) {
               setEditingId(null);
             }}
           >
-            Add experience
+            Add chapter
           </Button>
         )}
       </div>
@@ -97,8 +103,10 @@ export function ExperienceEditor({ experiences }: Props) {
       {experiences.map((exp, index) =>
         editingId === exp.id ? (
           <ExperienceForm
+            live={live}
+            provider={provider}
             key={exp.id}
-            title="Edit experience"
+            title="Edit chapter"
             initial={exp}
             onCancel={() => setEditingId(null)}
             onSave={async (input) => {
@@ -112,21 +120,32 @@ export function ExperienceEditor({ experiences }: Props) {
           />
         ) : (
           <Card key={exp.id}>
-            <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <CardContent className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
               <div className="min-w-0">
-                <p className="font-medium">{exp.role}</p>
+                <p className="portfolio-eyebrow mb-2">
+                  Chapter {String(index + 1).padStart(2, "0")}
+                </p>
+                <p className="font-heading text-2xl">{exp.role}</p>
                 <p className="text-sm text-muted-foreground">
                   {exp.company}
                   {(exp.startDate || exp.endDate) &&
                     ` · ${exp.startDate}${exp.endDate ? ` - ${exp.endDate}` : ""}`}
                 </p>
+                {preview && (
+                  <Link
+                    href={`/profile/career/${exp.id}`}
+                    className="mt-3 inline-block text-sm text-primary hover:underline"
+                  >
+                    Preview chapter ↗
+                  </Link>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <Button
                   variant="ghost"
                   size="icon-sm"
                   aria-label="Move up"
-                  disabled={isPending || index === 0}
+                  disabled={isPending || adding || !!editingId || index === 0}
                   onClick={() => move(index, -1)}
                 >
                   <svg
@@ -143,7 +162,12 @@ export function ExperienceEditor({ experiences }: Props) {
                   variant="ghost"
                   size="icon-sm"
                   aria-label="Move down"
-                  disabled={isPending || index === experiences.length - 1}
+                  disabled={
+                    isPending ||
+                    adding ||
+                    !!editingId ||
+                    index === experiences.length - 1
+                  }
                   onClick={() => move(index, 1)}
                 >
                   <svg
@@ -159,7 +183,7 @@ export function ExperienceEditor({ experiences }: Props) {
                 <Button
                   variant="outline"
                   size="sm"
-                  disabled={isPending}
+                  disabled={isPending || adding || !!editingId}
                   onClick={() => {
                     setEditingId(exp.id);
                     setAdding(false);
@@ -170,7 +194,7 @@ export function ExperienceEditor({ experiences }: Props) {
                 <Button
                   variant="destructive"
                   size="sm"
-                  disabled={isPending}
+                  disabled={isPending || adding || !!editingId}
                   onClick={() => handleDelete(exp.id)}
                 >
                   Delete
@@ -183,7 +207,9 @@ export function ExperienceEditor({ experiences }: Props) {
 
       {adding && (
         <ExperienceForm
-          title="Add experience"
+          live={live}
+          provider={provider}
+          title="Add chapter"
           onCancel={() => setAdding(false)}
           onSave={async (input) => {
             const result = await createExperience(input);
@@ -200,18 +226,46 @@ export function ExperienceEditor({ experiences }: Props) {
 }
 
 interface FormProps {
+  live: boolean;
+  provider: string | null;
   title: string;
   initial?: ExperienceRow;
   onSave: (input: ExperienceInput) => Promise<string | null>;
   onCancel: () => void;
 }
 
-function ExperienceForm({ title, initial, onSave, onCancel }: FormProps) {
+function ExperienceForm({
+  live,
+  provider,
+  title,
+  initial,
+  onSave,
+  onCancel,
+}: FormProps) {
   const [isPending, startTransition] = useTransition();
   const [company, setCompany] = useState(initial?.company ?? "");
   const [role, setRole] = useState(initial?.role ?? "");
   const [startDate, setStartDate] = useState(initial?.startDate ?? "");
   const [endDate, setEndDate] = useState(initial?.endDate ?? "");
+  const [projects, setProjects] = useState<CareerStory[]>(
+    initial?.projects ?? [],
+  );
+  const [challenges, setChallenges] = useState<CareerStory[]>(
+    initial?.challenges ?? [],
+  );
+  const [dayInLife, setDayInLife] = useState<DayInLifeEntry[]>(
+    initial?.dayInLife ?? [],
+  );
+  const [companyInfo, setCompanyInfo] = useState(
+    initial?.companyInfo ?? {
+      location: "",
+      industry: "",
+      description: "",
+      website: "",
+      domain: "",
+      size: "",
+    },
+  );
   const [description, setDescription] = useState(initial?.description ?? "");
   const [responsibilitiesText, setResponsibilitiesText] = useState(
     (initial?.responsibilities ?? []).join("\n"),
@@ -228,6 +282,14 @@ function ExperienceForm({ title, initial, onSave, onCancel }: FormProps) {
   }
 
   function handleSave() {
+    if (
+      metrics.some((m) => Boolean(m.value.trim()) !== Boolean(m.label.trim()))
+    ) {
+      setError(
+        "Complete both parts of each metric or remove the unfinished entry.",
+      );
+      return;
+    }
     setError(null);
     startTransition(async () => {
       const saveError = await onSave({
@@ -236,6 +298,10 @@ function ExperienceForm({ title, initial, onSave, onCancel }: FormProps) {
         startDate,
         endDate,
         description,
+        projects,
+        challenges,
+        dayInLife,
+        companyInfo,
         responsibilities: responsibilitiesText
           .split("\n")
           .map((line) => line.trim())
@@ -291,6 +357,54 @@ function ExperienceForm({ title, initial, onSave, onCancel }: FormProps) {
           </div>
         </div>
 
+        <details className="rounded-xl border border-white/10 p-4">
+          <summary className="cursor-pointer text-sm">
+            Company background and location
+          </summary>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            {(
+              [
+                "location",
+                "industry",
+                "description",
+                "size",
+                "website",
+                "domain",
+              ] as const
+            ).map((k) => (
+              <label key={k} className="text-sm capitalize">
+                {k}
+                <Input
+                  value={companyInfo[k]}
+                  onChange={(e) =>
+                    setCompanyInfo({ ...companyInfo, [k]: e.target.value })
+                  }
+                />
+              </label>
+            ))}
+          </div>
+        </details>
+        <Interviewer
+          provider={provider}
+          insert={(topic, draft) => {
+            const { title, detail, outcome } = draft;
+            if (topic === "projects")
+              setProjects((old) => [...old, { title, detail, outcome }]);
+            if (topic === "challenges")
+              setChallenges((old) => [...old, { title, detail, outcome }]);
+            if (topic === "dayInLife")
+              setDayInLife((old) => [
+                ...old,
+                { time: title, activity: detail },
+              ]);
+            if (topic === "description")
+              setDescription((old) => [old, detail].filter(Boolean).join("\n"));
+            if (topic === "responsibilities")
+              setResponsibilitiesText((old) =>
+                [old, detail].filter(Boolean).join("\n"),
+              );
+          }}
+        />
         <div className="space-y-1.5">
           <Label htmlFor="exp-description">Description</Label>
           <Textarea
@@ -311,9 +425,7 @@ function ExperienceForm({ title, initial, onSave, onCancel }: FormProps) {
             placeholder={"Led a team of 12\nCut costs 15% year over year"}
             rows={5}
           />
-          <p className="text-xs text-muted-foreground">
-            One bullet per line.
-          </p>
+          <p className="text-xs text-muted-foreground">One bullet per line.</p>
         </div>
 
         <div className="space-y-2">
@@ -347,13 +459,27 @@ function ExperienceForm({ title, initial, onSave, onCancel }: FormProps) {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => setMetrics((ms) => [...ms, { value: "", label: "" }])}
+            onClick={() =>
+              setMetrics((ms) => [...ms, { value: "", label: "" }])
+            }
           >
             Add metric
           </Button>
         </div>
 
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        <Stories label="Project" items={projects} set={setProjects} />
+        <Stories label="Challenge" items={challenges} set={setChallenges} />
+        <Routine items={dayInLife} set={setDayInLife} />
+        {live && (
+          <p className="text-sm text-muted-foreground">
+            Saving updates your public portfolio immediately.
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
 
         <div className="flex flex-col gap-2 sm:flex-row">
           <Button
@@ -361,7 +487,7 @@ function ExperienceForm({ title, initial, onSave, onCancel }: FormProps) {
             disabled={isPending}
             className="w-full sm:w-auto"
           >
-            {isPending ? "Saving..." : "Save experience"}
+            {isPending ? "Saving..." : "Save chapter"}
           </Button>
           <Button
             variant="outline"

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowDownRight, ChevronDown } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, ChevronDown } from "lucide-react";
 import type { Experience } from "@/lib/types/profile";
 
 interface Props {
@@ -33,6 +33,8 @@ export function ExperienceTimeline({
         {experiences.map((exp, i) => {
           const hasDetail =
             exp.responsibilities.length > 0 ||
+            !!exp.projects?.length ||
+            !!exp.challenges?.length ||
             exp.dayInLife.length > 0 ||
             !!exp.companyInfo.description;
           return (
@@ -90,7 +92,7 @@ export function ExperienceTimeline({
                     href={`${profileHref}/career/${exp.id}`}
                     className="mt-5 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary hover:underline"
                   >
-                    Open career chapter <span aria-hidden="true">↗</span>
+                    Open career chapter <ArrowUpRight size={16} aria-hidden />
                   </Link>
                 )}
                 {hasDetail && (
@@ -129,6 +131,28 @@ export function ExperienceTimeline({
                               </li>
                             ))}
                           </ul>
+                        </div>
+                      )}
+                      {[...(exp.projects ?? []), ...(exp.challenges ?? [])]
+                        .length > 0 && (
+                        <div>
+                          <h4 className="mb-3 text-sm font-medium">
+                            Projects & challenges
+                          </h4>
+                          {[
+                            ...(exp.projects ?? []),
+                            ...(exp.challenges ?? []),
+                          ].map((story, j) => (
+                            <p
+                              key={j}
+                              className="mt-2 leading-relaxed text-muted-foreground"
+                            >
+                              <span className="text-foreground">
+                                {story.title}
+                              </span>{" "}
+                              {story.outcome || story.detail}
+                            </p>
+                          ))}
                         </div>
                       )}
                       {exp.companyInfo.description && (

@@ -46,7 +46,9 @@ export function AppHeader() {
         </div>
         <p className="text-sm text-muted-foreground">
           Workspace <span className="mx-2 text-border">/</span>
-          <span className="capitalize text-foreground">{section}</span>
+          <span className="capitalize text-foreground">
+            {section.replaceAll("-", " ")}
+          </span>
         </p>
       </div>
       <UserButton appearance={{ elements: { avatarBox: "h-9 w-9" } }} />

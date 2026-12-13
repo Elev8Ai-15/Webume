@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { assembleProfileData, type UserWithExperiences } from "./profile.service";
+import {
+  assembleProfileData,
+  type UserWithExperiences,
+} from "./profile.service";
 
 const baseUser = {
   id: "u1",
@@ -36,8 +39,15 @@ const header = {
   certifications: [],
 };
 
-function makeUser(overrides: Partial<UserWithExperiences>): UserWithExperiences {
-  return { ...baseUser, profileData: null, experiences: [], ...overrides } as UserWithExperiences;
+function makeUser(
+  overrides: Partial<UserWithExperiences>,
+): UserWithExperiences {
+  return {
+    ...baseUser,
+    profileData: null,
+    experiences: [],
+    ...overrides,
+  } as UserWithExperiences;
 }
 
 describe("assembleProfileData", () => {
@@ -60,6 +70,8 @@ describe("assembleProfileData", () => {
           responsibilities: ["Hired staff"],
           companyInfo: null,
           dayInLife: null,
+          projects: null,
+          challenges: null,
           displayOrder: 0,
           createdAt: new Date(),
           updatedAt: new Date(),

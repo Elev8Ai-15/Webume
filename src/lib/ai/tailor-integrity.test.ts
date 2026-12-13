@@ -28,6 +28,8 @@ const source = {
 } as unknown as ProfileData;
 function draft() {
   return {
+    coverLetter: "I led the team.",
+    practice: [],
     tailoredProfile: {
       basics: { ...source.basics },
       experience: [
@@ -73,4 +75,12 @@ it("blocks added skills and credentials", () => {
   const e = draft();
   e.tailoredProfile.certifications.push("Invented license");
   expect(() => validateTailoredFacts(source, e)).toThrow("credential");
+});
+
+it("rejects an unsupported cover letter statistic", () => {
+  const result = draft();
+  result.coverLetter = "I increased sales by 10%.";
+  expect(() => validateTailoredFacts(source, result)).toThrow(
+    "unsupported number",
+  );
 });

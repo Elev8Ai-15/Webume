@@ -19,7 +19,16 @@ export const metricSchema = z.object({
   label: z.string(),
 });
 
+export const careerStorySchema = z.object({
+  title: z.string().trim().min(1, "Give each story a title").max(160),
+  detail: z.string().trim().min(1, "Describe your contribution").max(1500),
+  outcome: z.string().trim().max(600),
+});
+export const careerStoriesSchema = z.array(careerStorySchema).max(15);
+
 export const experienceSchema = z.object({
+  projects: careerStoriesSchema.default([]),
+  challenges: careerStoriesSchema.default([]),
   company: z.string(),
   companyInfo: companyInfoSchema,
   role: z.string(),

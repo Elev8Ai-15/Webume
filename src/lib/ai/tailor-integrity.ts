@@ -1,7 +1,8 @@
 import type { ProfileData } from "@/lib/types/profile";
 import type { TailorResult } from "./tailor-resume";
 const norm = (value: string) => value.trim().toLowerCase().replace(/\s+/g, " ");
-const numbers = (value: string) => value.match(/\d[\d,.]*(?:%|x)?/g) ?? [];
+const numbers = (value: string) =>
+  value.match(/[$€£]?\d+(?:[.,]\d+)*(?:%|x|[kmb]\b)?/gi) ?? [];
 /** Blocks detectable factual changes. Semantic claims still require owner review. */
 export function validateTailoredFacts(
   source: ProfileData,
@@ -28,6 +29,10 @@ export function validateTailoredFacts(
         [
           original.description,
           ...original.responsibilities,
+          ...[
+            ...(original.projects ?? []),
+            ...(original.challenges ?? []),
+          ].flatMap((s) => [s.title, s.detail, s.outcome]),
           ...original.metrics.map((m) => `${m.value} ${m.label}`),
         ].join(" "),
       ),
@@ -67,9 +72,31 @@ export function validateTailoredFacts(
     phone: source.basics.phone,
     location: source.basics.location,
   };
-  const knownSummaryNumbers = new Set(numbers(JSON.stringify(source)));
-  if (numbers(draft.basics.summary).some((n) => !knownSummaryNumbers.has(n)))
+  const knownSummaryNumbers = new Set(
+    numbers(
+      JSON.stringify({
+        ...source,
+        basics: {
+          summary: source.basics.summary,
+          tagline: source.basics.tagline,
+          title: source.basics.title,
+        },
+        experience: source.experience.map((e) => ({
+          ...e,
+          id: undefined,
+          companyInfo: undefined,
+        })),
+      }),
+    ),
+  );
+  if (
+    numbers(
+      [draft.basics.summary, draft.basics.tagline, result.coverLetter].join(
+        " ",
+      ),
+    ).some((n) => !knownSummaryNumbers.has(n))
+  )
     throw new Error(
-      "The summary introduced an unsupported number. Please retry.",
+      "The application draft introduced an unsupported number. Please retry.",
     );
 }

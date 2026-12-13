@@ -9,11 +9,17 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import type { ActionState } from "@/lib/types/actions";
-import type { TailorResult } from "@/lib/ai/tailor-resume";
+import type { SavedDraft } from "@/lib/schemas/application.schema";
 
-type TailorState = ActionState<TailorResult> | null;
+type TailorState = ActionState<SavedDraft> | null;
 
-export function TailorForm() {
+export function TailorForm({
+  initial,
+  enabled,
+}: {
+  initial?: SavedDraft;
+  enabled: boolean;
+}) {
   const [copyMessage, setCopyMessage] = useState("");
   const [state, action, isPending] = useActionState<TailorState, FormData>(
     async (_prev, formData) => {
@@ -33,68 +39,76 @@ export function TailorForm() {
         jobUrl || undefined,
       );
     },
-    null,
+    initial ? { success: true, data: initial } : null,
   );
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardContent className="p-6">
-          <form action={action} className="space-y-4">
-            <div className="grid gap-4 md:grid-cols-2">
+      {enabled && (
+        <Card>
+          <CardContent className="p-6">
+            <form action={action} className="space-y-4">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="jobTitle">Job Title</Label>
+                  <Input
+                    id="jobTitle"
+                    name="jobTitle"
+                    placeholder="Senior Software Engineer"
+                    required
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="company">Company</Label>
+                  <Input
+                    id="company"
+                    name="company"
+                    placeholder="Google"
+                    required
+                  />
+                </div>
+              </div>
               <div className="space-y-2">
-                <Label htmlFor="jobTitle">Job Title</Label>
+                <Label htmlFor="jobUrl">Job URL (optional)</Label>
                 <Input
-                  id="jobTitle"
-                  name="jobTitle"
-                  placeholder="Senior Software Engineer"
-                  required
+                  id="jobUrl"
+                  name="jobUrl"
+                  placeholder="https://..."
+                  type="url"
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="company">Company</Label>
-                <Input
-                  id="company"
-                  name="company"
-                  placeholder="Google"
+                <Label htmlFor="jobDescription">Job Description</Label>
+                <Textarea
+                  id="jobDescription"
+                  name="jobDescription"
+                  placeholder="Paste the full job description here..."
+                  rows={8}
                   required
                 />
               </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="jobUrl">Job URL (optional)</Label>
-              <Input
-                id="jobUrl"
-                name="jobUrl"
-                placeholder="https://..."
-                type="url"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="jobDescription">Job Description</Label>
-              <Textarea
-                id="jobDescription"
-                name="jobDescription"
-                placeholder="Paste the full job description here..."
-                rows={8}
-                required
-              />
-            </div>
-            <Button type="submit" disabled={isPending} className="w-full">
-              {isPending ? "Tailoring with AI..." : "Tailor My Resume"}
-            </Button>
+              <Button type="submit" disabled={isPending} className="w-full">
+                {isPending ? "Tailoring with AI..." : "Tailor My Resume"}
+              </Button>
 
-            {state && !state.success && (
-              <p className="text-sm text-destructive">{state.error}</p>
-            )}
-          </form>
-        </CardContent>
-      </Card>
-
+              {state && !state.success && (
+                <p className="text-sm text-destructive">{state.error}</p>
+              )}
+            </form>
+          </CardContent>
+        </Card>
+      )}
       {state?.success && state.data && (
         <Card>
           <CardHeader>
             <CardTitle>Your tailored draft</CardTitle>
+            <a
+              className="mt-2 text-sm text-primary underline"
+              href={`/api/export/ats?draft=${encodeURIComponent(state.data.draftId)}`}
+              download
+            >
+              Download this draft as a PDF
+            </a>
           </CardHeader>
           <CardContent className="space-y-6">
             <p className="text-sm leading-relaxed text-muted-foreground">
@@ -206,6 +220,55 @@ export function TailorForm() {
         </Card>
       )}
 
+      {state?.success && state.data.coverLetter && (
+        <div className="grid gap-5 xl:grid-cols-2">
+          <Card>
+            <CardHeader>
+              <CardTitle>Cover letter draft</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <p className="text-sm text-muted-foreground">
+                Check all claims and add your greeting and signature. Copy any
+                edits before leaving this page.
+              </p>
+              <Textarea
+                key={state.data.coverLetter}
+                id="cover-letter"
+                aria-label="Editable cover letter"
+                rows={12}
+                defaultValue={state.data.coverLetter}
+              />
+              <Button
+                variant="outline"
+                onClick={() => {
+                  const box = document.getElementById(
+                    "cover-letter",
+                  ) as HTMLTextAreaElement;
+                  box.focus();
+                  box.select();
+                }}
+              >
+                Select letter to copy
+              </Button>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>Interview practice</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {state.data.practice.map((item, i) => (
+                <details key={i} className="rounded-xl border p-4">
+                  <summary className="cursor-pointer">{item.question}</summary>
+                  <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
+                    {item.guide}
+                  </p>
+                </details>
+              ))}
+            </CardContent>
+          </Card>
+        </div>
+      )}
       {state?.success && state.data && (
         <Card>
           <CardHeader>

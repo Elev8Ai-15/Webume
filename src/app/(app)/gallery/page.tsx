@@ -29,7 +29,11 @@ export default async function GalleryPage() {
         </p>
       </div>
       <Separator />
-      <GalleryManager media={media} experiences={experiences} />
+      <GalleryManager
+        portrait={user.profilePhoto}
+        media={media}
+        experiences={experiences}
+      />
     </div>
   );
 }
