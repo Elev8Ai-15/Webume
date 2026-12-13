@@ -31,19 +31,7 @@ const COMMON_KEYWORDS = [
 ];
 
 export function calculateATSScore(profile: ProfileData): ATSResult {
-  const profileText = [
-    profile.basics.summary,
-    profile.basics.title,
-    ...profile.skills,
-    ...profile.experience.flatMap((e) => [
-      e.role,
-      e.description,
-      ...e.responsibilities,
-    ]),
-    ...profile.achievements.flatMap((a) => [a.title, a.description]),
-  ]
-    .join(" ")
-    .toLowerCase();
+  const profileText = professionalText(profile).toLowerCase();
   const skills = profile.skills ?? [];
 
   let score = 0;
@@ -102,5 +90,60 @@ export function calculateATSScore(profile: ProfileData): ATSResult {
         (k) => `If supported by your experience, describe your work in "${k}"`,
       ),
     tips,
+  };
+}
+
+const common = new Set(
+  "the and for are with this that our your you will can from more have all any job jobs position title role about their they has who based work must ability years year required requirements preferred qualifications experience skills including strong team company within other well responsibilities include into such working able high looking candidate job description seeking join full time equal opportunity employer applicants may apply new excellent minimum one two plus each day status provide related use using ensure".split(
+    " ",
+  ),
+);
+
+function terms(s: string) {
+  return (
+    s.toLowerCase().match(/[\p{L}\p{N}]+(?:[+#]+|[./-][\p{L}\p{N}]+)*/gu) ?? []
+  );
+}
+
+export function professionalText(profile: ProfileData) {
+  return [
+    profile.basics.title,
+    profile.basics.summary,
+    ...profile.skills,
+    ...profile.certifications,
+    ...profile.achievements.map((a) => a.title + " " + a.description),
+    ...profile.education.map((e) => e.degree + " " + e.details),
+    ...profile.experience.flatMap((e) => [
+      e.role,
+      e.description,
+      ...e.responsibilities,
+      ...e.metrics.map((m) => m.label),
+      ...(e.projects ?? []).map((s) =>
+        [s.title, s.detail, s.outcome].join(" "),
+      ),
+    ]),
+  ].join(" ");
+}
+
+export function comparePosting(profileText: string, posting: string) {
+  const have = new Set(terms(profileText));
+  const frequencies = new Map<string, number>();
+  for (const t of terms(posting.slice(0, 20000))) {
+    if (
+      common.has(t) ||
+      /^\d+$/.test(t) ||
+      (t.length < 3 &&
+        !["hr", "ai", "ux", "ui", "rn", "c#", "qa", "it", "bi"].includes(t))
+    )
+      continue;
+    frequencies.set(t, (frequencies.get(t) ?? 0) + 1);
+  }
+  const keywords = [...frequencies.keys()]
+    .sort((a, b) => frequencies.get(b)! - frequencies.get(a)!)
+    .slice(0, 20);
+  return {
+    matched: keywords.filter((t) => have.has(t)),
+    missing: keywords.filter((t) => !have.has(t)),
+    total: keywords.length,
   };
 }

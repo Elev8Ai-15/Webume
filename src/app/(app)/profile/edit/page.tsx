@@ -4,7 +4,11 @@ import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { Separator } from "@/components/ui/separator";
-import { getProfileByClerkId } from "@/lib/profile/profile.service";
+import { aiProvider } from "@/lib/ai/provider";
+import {
+  assembleExperience,
+  getProfileByClerkId,
+} from "@/lib/profile/profile.service";
 import { QualificationsForm } from "./qualifications-form";
 import { HeaderForm } from "./header-form";
 import { ExperienceEditor, type ExperienceRow } from "./experience-editor";
@@ -34,16 +38,7 @@ export default async function ProfileEditPage() {
     website: "",
   };
 
-  const experiences: ExperienceRow[] = user.experiences.map((exp) => ({
-    id: exp.id,
-    company: exp.company,
-    role: exp.role,
-    startDate: exp.startDate,
-    endDate: exp.endDate,
-    description: exp.description,
-    responsibilities: exp.responsibilities,
-    metrics: exp.metrics.map((m) => ({ value: m.value, label: m.label })),
-  }));
+  const experiences: ExperienceRow[] = user.experiences.map(assembleExperience);
 
   return (
     <div className="space-y-6">
@@ -64,8 +59,15 @@ export default async function ProfileEditPage() {
         initialSkills={profileData?.skills ?? []}
       />
 
-      <ExperienceEditor experiences={experiences} />
-      <EvidenceForm experiences={experiences} documents={documents} />
+      <ExperienceEditor
+        experiences={experiences}
+        live={user.isPublic}
+        provider={aiProvider()}
+        preview={!!profileData}
+      />
+      <div id="evidence" className="scroll-mt-10">
+        <EvidenceForm experiences={experiences} documents={documents} />
+      </div>
       <QualificationsForm
         initial={{
           education: profileData?.education ?? [],

@@ -1,8 +1,12 @@
+import {
+  careerStoriesSchema,
+  companyInfoSchema,
+  dayInLifeEntrySchema,
+} from "@/lib/schemas/profile.schema";
 import { db } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import type {
   CompanyInfo,
-  DayInLifeEntry,
   Experience as ExperienceData,
   ProfileData,
 } from "@/lib/types/profile";
@@ -41,19 +45,7 @@ export function assembleProfileData(
   const header = user.profileData as unknown as ProfileHeader | null;
   if (!header?.basics) return null;
 
-  const experience: ExperienceData[] = user.experiences.map((exp) => ({
-    id: exp.id,
-    company: exp.company,
-    companyInfo:
-      (exp.companyInfo as unknown as CompanyInfo | null) ?? EMPTY_COMPANY_INFO,
-    role: exp.role,
-    startDate: exp.startDate,
-    endDate: exp.endDate,
-    description: exp.description,
-    responsibilities: exp.responsibilities,
-    dayInLife: (exp.dayInLife as unknown as DayInLifeEntry[] | null) ?? [],
-    metrics: exp.metrics.map((m) => ({ value: m.value, label: m.label })),
-  }));
+  const experience = user.experiences.map(assembleExperience);
 
   return {
     basics: header.basics,
@@ -65,53 +57,24 @@ export function assembleProfileData(
   };
 }
 
-/**
- * Persist an AI-parsed profile: header JSON on the user row, experiences as
- * relational rows. Replaces all existing experiences (a re-upload is a
- * re-import; manual edits happen against rows afterward).
- */
-export async function saveParsedProfile(
-  internalUserId: string,
-  data: ProfileData,
-  extra?: { rawText?: string; resumeUrl?: string },
-): Promise<void> {
-  const { experience, ...header } = data;
-
-  await db.$transaction(async (tx) => {
-    await tx.user.update({
-      where: { id: internalUserId },
-      data: {
-        profileData: JSON.parse(JSON.stringify(header)),
-        ...(extra?.rawText !== undefined && { rawText: extra.rawText }),
-        ...(extra?.resumeUrl !== undefined && { resumeUrl: extra.resumeUrl }),
-      },
-    });
-
-    await tx.experience.deleteMany({ where: { userId: internalUserId } });
-
-    for (const [index, exp] of experience.entries()) {
-      await tx.experience.create({
-        data: {
-          userId: internalUserId,
-          company: exp.company,
-          role: exp.role,
-          startDate: exp.startDate,
-          endDate: exp.endDate,
-          description: exp.description,
-          responsibilities: exp.responsibilities,
-          companyInfo: JSON.parse(JSON.stringify(exp.companyInfo)),
-          dayInLife: JSON.parse(JSON.stringify(exp.dayInLife ?? [])),
-          displayOrder: index,
-          metrics: {
-            create: (exp.metrics ?? []).map((m) => ({
-              value: m.value,
-              label: m.label,
-            })),
-          },
-        },
-      });
-    }
-  });
+export function assembleExperience(
+  exp: UserWithExperiences["experiences"][number],
+): ExperienceData & { id: string } {
+  return {
+    id: exp.id,
+    company: exp.company,
+    companyInfo:
+      companyInfoSchema.safeParse(exp.companyInfo).data ?? EMPTY_COMPANY_INFO,
+    role: exp.role,
+    startDate: exp.startDate,
+    endDate: exp.endDate,
+    description: exp.description,
+    responsibilities: exp.responsibilities,
+    dayInLife: dayInLifeEntrySchema.array().safeParse(exp.dayInLife).data ?? [],
+    projects: careerStoriesSchema.safeParse(exp.projects).data ?? [],
+    challenges: careerStoriesSchema.safeParse(exp.challenges).data ?? [],
+    metrics: exp.metrics.map((m) => ({ value: m.value, label: m.label })),
+  };
 }
 
 export async function getProfileByClerkId(clerkId: string) {

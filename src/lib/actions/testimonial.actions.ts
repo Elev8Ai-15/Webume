@@ -83,7 +83,8 @@ export async function submitTestimonial(
       error:
         "This link has expired, was revoked, or has already been used. Ask for a new request link.",
     };
-  revalidatePath("/testimonials");
+  // The owner dashboard is dynamic. Revalidating the route here also
+  // re-renders this now-consumed invite and hides the contributor's receipt.
   return { success: true, data: undefined };
 }
 

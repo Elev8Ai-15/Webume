@@ -2,31 +2,11 @@
 
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
-import { z } from "zod";
+import type { z } from "zod";
+import { experienceInputSchema } from "@/lib/schemas/experience.schema";
 import { db } from "@/lib/db";
 import type { ActionState } from "@/lib/types/actions";
 import type { User } from "@/generated/prisma/client";
-
-const experienceInputSchema = z.object({
-  company: z.string().trim().min(1, "Company is required").max(200),
-  role: z.string().trim().min(1, "Role is required").max(200),
-  startDate: z.string().trim().max(50).default(""),
-  endDate: z.string().trim().max(50).default(""),
-  description: z.string().trim().max(2000).default(""),
-  responsibilities: z
-    .array(z.string().trim().min(1).max(500))
-    .max(50)
-    .default([]),
-  metrics: z
-    .array(
-      z.object({
-        value: z.string().trim().min(1).max(100),
-        label: z.string().trim().min(1).max(200),
-      }),
-    )
-    .max(20)
-    .default([]),
-});
 
 export type ExperienceInput = z.input<typeof experienceInputSchema>;
 
@@ -37,9 +17,10 @@ async function requireUser() {
 }
 
 function revalidateProfile(user: User) {
-  revalidatePath("/profile");
+  revalidatePath("/profile", "layout");
+  revalidatePath("/career-tree");
   revalidatePath("/dashboard");
-  if (user.isPublic && user.slug) revalidatePath(`/p/${user.slug}`);
+  if (user.isPublic && user.slug) revalidatePath(`/p/${user.slug}`, "layout");
 }
 
 export async function createExperience(

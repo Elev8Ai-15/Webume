@@ -4,7 +4,8 @@ import { Separator } from "@/components/ui/separator";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { getProfileByClerkId } from "@/lib/profile/profile.service";
-import { calculateATSScore } from "@/lib/ai/ats-score";
+import { ComparePosting } from "./compare";
+import { calculateATSScore, professionalText } from "@/lib/ai/ats-score";
 
 export default async function ATSPage() {
   const { userId } = await auth();
@@ -47,7 +48,9 @@ export default async function ATSPage() {
           employer’s ATS or a prediction of interview success.
         </p>
       </div>
+      <ComparePosting text={professionalText(profileData)} />
       <Separator />
+      <h2 className="text-2xl">General profile check</h2>
 
       <div className="grid gap-4 md:grid-cols-3">
         <Card>

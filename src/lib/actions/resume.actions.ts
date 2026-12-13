@@ -3,104 +3,188 @@
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { parseResumeWithAI } from "@/lib/ai/parse-resume";
-import { saveParsedProfile } from "@/lib/profile/profile.service";
+import { parseResumeWithAI, type ResumeSource } from "@/lib/ai/parse-resume";
+import { aiProvider } from "@/lib/ai/provider";
+import { reserveUsage } from "@/lib/ai/usage";
+import { readWordBody } from "@/lib/profile/docx";
+import {
+  jobKey,
+  reviewedSchema,
+  type ReviewedImport,
+} from "@/lib/profile/import";
 import type { ActionState } from "@/lib/types/actions";
 import type { ProfileData } from "@/lib/types/profile";
-
-const MAX_FILE_SIZE = 4 * 1024 * 1024; // 4MB
-// ponytail: DOCX cut for v1 — regex tag-stripping on zipped XML produced
-// garbage; add mammoth-based parsing at Gate B if users ask for it.
-const ALLOWED_TYPES = ["application/pdf", "text/plain"];
-const PARSES_PER_DAY = 5;
-const PARSE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 export async function uploadAndParseResume(
   formData: FormData,
 ): Promise<ActionState<{ profileData: ProfileData }>> {
   const { userId } = await auth();
-  if (!userId) {
-    return { success: false, error: "Not authenticated" };
-  }
-
-  const user = await db.user.findUnique({ where: { clerkId: userId } });
-  if (!user) {
-    return { success: false, error: "User not found" };
-  }
-
-  const file = formData.get("resume");
-  if (!(file instanceof File) || file.size === 0) {
-    return { success: false, error: "No file provided" };
-  }
-
-  if (file.size > MAX_FILE_SIZE) {
-    return { success: false, error: "File too large (max 4MB)" };
-  }
-
-  if (!ALLOWED_TYPES.includes(file.type)) {
-    return {
-      success: false,
-      error: "Unsupported file type. Please upload a PDF or TXT file.",
-    };
-  }
-
-  if (user.profileData && formData.get("replaceConfirmed") !== "yes") {
-    return {
-      success: false,
-      error: "Confirm replacement of your current profile before importing.",
-    };
-  }
-
-  // ponytail: fixed daily cap per user; per-plan limits when Pro exists.
-  const windowFresh =
-    Date.now() - user.parseWindowStart.getTime() < PARSE_WINDOW_MS;
-  if (windowFresh && user.parseCount >= PARSES_PER_DAY) {
-    return {
-      success: false,
-      error: `Daily import limit reached (${PARSES_PER_DAY}). Try again tomorrow or edit your profile by hand.`,
-    };
-  }
-  await db.user.update({
-    where: { id: user.id },
-    data: windowFresh
-      ? { parseCount: { increment: 1 } }
-      : { parseCount: 1, parseWindowStart: new Date() },
+  if (!userId) return { success: false, error: "Sign in to import a resume." };
+  const user = await db.user.findUnique({
+    where: { clerkId: userId },
+    select: { id: true },
   });
-
+  if (!user) return { success: false, error: "User not found." };
+  const file = formData.get("resume");
+  if (!(file instanceof File) || !file.size || file.size > 4 * 1024 * 1024)
+    return {
+      success: false,
+      error: "Choose a PDF, DOCX or TXT file up to 4 MB.",
+    };
+  if (!aiProvider())
+    return {
+      success: false,
+      error: "AI import is unavailable. You can build your profile by hand.",
+    };
   try {
-    // Process the source in memory. Private resumes must never become public blobs.
-    const rawText = file.type === "text/plain" ? await file.text() : "";
-    if (file.type === "text/plain" && rawText.trim().length < 50) {
+    let source: ResumeSource;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (
+      file.type === "application/pdf" &&
+      new TextDecoder().decode(bytes.slice(0, 5)) === "%PDF-"
+    )
+      source = { pdf: bytes };
+    else if (file.type === "text/plain")
+      source = {
+        text: new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+      };
+    else if (/\.docx$/i.test(file.name)) source = { text: readWordBody(bytes) };
+    else
+      return { success: false, error: "Choose a valid PDF, DOCX or TXT file." };
+    if (
+      "text" in source &&
+      (source.text.trim().length < 50 ||
+        source.text.length > 80000 ||
+        source.text.includes("\0"))
+    )
       return {
         success: false,
-        error: "That text file is nearly empty. Try a different file.",
+        error: "Use a document with 50–80,000 characters of readable text.",
       };
-    }
-    const profileData = await parseResumeWithAI(
-      file.type === "application/pdf"
-        ? { pdf: new Uint8Array(await file.arrayBuffer()) }
-        : { text: rawText },
-    );
-
-    // 4. Save header JSON + relational Experience rows
-    await saveParsedProfile(user.id, profileData, {
-      rawText,
-    });
-
-    // 5. Revalidate
-    revalidatePath("/dashboard");
-    revalidatePath("/resume");
-    revalidatePath("/profile");
-    revalidatePath("/profile/edit");
-    if (user.slug) revalidatePath(`/p/${user.slug}`);
-
-    return { success: true, data: { profileData } };
-  } catch (error) {
-    console.error("Resume upload/parse error:", error);
+    if (!(await reserveUsage(user.id, "import")))
+      return {
+        success: false,
+        error:
+          "Daily import limit reached. Try again tomorrow or edit by hand.",
+      };
+    // Only return the draft to the signed-in owner. Never publish or store the source.
+    return {
+      success: true,
+      data: { profileData: await parseResumeWithAI(source) },
+    };
+  } catch {
     return {
       success: false,
       error:
-        "Could not process this resume. Your saved profile was not changed. Please try another PDF or TXT file.",
+        "Couldn’t read this resume. Try a text-based PDF, DOCX or TXT file.",
+    };
+  }
+}
+
+export async function applyReviewedImport(
+  input: ReviewedImport,
+): Promise<ActionState<{ added: number; skipped: number }>> {
+  const { userId } = await auth();
+  if (!userId)
+    return { success: false, error: "Sign in to save your changes." };
+  const parsed = reviewedSchema.safeParse(input);
+  if (!parsed.success || JSON.stringify(parsed.data.profile).length > 180000)
+    return {
+      success: false,
+      error:
+        "Check that selected jobs have a title and company and fit the chapter field limits. You can deselect a role and add it by hand.",
+    };
+  const { profile, header, publish } = parsed.data;
+  const { experience, ...details } = profile;
+  if (
+    (header && !details.basics.name.trim()) ||
+    (!header && !experience.length)
+  )
+    return {
+      success: false,
+      error: "Enter a name for profile details or select a chapter.",
+    };
+  try {
+    const result = await db.$transaction(
+      async (tx) => {
+        // Serialize imports for this account, including parallel submissions.
+        await tx.$queryRaw`SELECT id FROM "User" WHERE "clerkId"=${userId} FOR UPDATE`;
+        const user = await tx.user.findUnique({
+          where: { clerkId: userId },
+          select: {
+            id: true,
+            slug: true,
+            profileData: true,
+            isPublic: true,
+            experiences: {
+              select: {
+                company: true,
+                role: true,
+                startDate: true,
+                displayOrder: true,
+              },
+            },
+          },
+        });
+        if (
+          !user ||
+          (!header && !user.profileData) ||
+          (user.isPublic && !publish)
+        )
+          return null;
+        const existing = new Set(user.experiences.map(jobKey));
+        let displayOrder = user.experiences.reduce(
+          (n, e) => Math.max(n, e.displayOrder + 1),
+          0,
+        );
+        if (header)
+          await tx.user.update({
+            where: { id: user.id },
+            data: { profileData: details },
+          });
+        let added = 0;
+        for (const e of experience) {
+          const key = jobKey(e);
+          if (existing.has(key)) continue;
+          existing.add(key);
+          const { metrics, ...fields } = e;
+          await tx.experience.create({
+            data: {
+              ...fields,
+              userId: user.id,
+              displayOrder: displayOrder++,
+              metrics: { create: metrics },
+            },
+          });
+          added++;
+        }
+        return { slug: user.slug, added };
+      },
+      { timeout: 15000 },
+    );
+    if (!result)
+      return {
+        success: false,
+        error:
+          "Check your current publishing status and profile details, then confirm again.",
+      };
+    for (const path of [
+      "/dashboard",
+      "/resume",
+      "/profile",
+      "/career-tree",
+      "/settings",
+      `/p/${result.slug}`,
+    ])
+      revalidatePath(path, "layout");
+    return {
+      success: true,
+      data: { added: result.added, skipped: experience.length - result.added },
+    };
+  } catch {
+    return {
+      success: false,
+      error: "Changes could not be saved. Please try again.",
     };
   }
 }

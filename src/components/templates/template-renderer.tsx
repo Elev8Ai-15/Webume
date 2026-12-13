@@ -148,8 +148,6 @@ export function TemplateRenderer({
           </div>
         </section>
       )}
-
-      <p className="sr-only">{positions} positions listed.</p>
     </article>
   );
 }

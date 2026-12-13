@@ -2,6 +2,7 @@
 
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
+import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import type { ActionState } from "@/lib/types/actions";
 
@@ -77,4 +78,48 @@ export async function updateSlug(newSlug: string): Promise<ActionState> {
   revalidatePath(`/p/${slug}`);
 
   return { success: true, data: undefined };
+}
+
+// Portfolio content only. Preserve identity, billing and usage windows.
+export async function clearPortfolio(
+  confirmation: string,
+): Promise<ActionState> {
+  const { userId } = await auth();
+  if (!userId || confirmation !== "DELETE MY PORTFOLIO")
+    return { success: false, error: "Type the confirmation exactly." };
+  try {
+    const user = await db.user.findUnique({
+      where: { clerkId: userId },
+      select: { id: true, slug: true },
+    });
+    if (!user) return { success: false, error: "Account unavailable." };
+    const where = { userId: user.id };
+    await db.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: user.id },
+        data: {
+          isPublic: false,
+          profileData: Prisma.DbNull,
+          rawText: null,
+          resumeUrl: null,
+          profilePhoto: null,
+          profileViews: 0,
+          lastViewedAt: null,
+        },
+      });
+      await tx.document.deleteMany({ where });
+      await tx.mediaAsset.deleteMany({ where });
+      await tx.careerActivity.deleteMany({ where });
+      await tx.testimonial.deleteMany({ where: { recipientId: user.id } });
+      await tx.tailoredResume.deleteMany({ where });
+      await tx.experience.deleteMany({ where });
+    });
+    revalidatePath("/", "layout");
+    return { success: true, data: undefined };
+  } catch {
+    return {
+      success: false,
+      error: "Couldn’t clear your portfolio. Please try again.",
+    };
+  }
 }

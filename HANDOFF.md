@@ -1,5 +1,9 @@
 # Careerory — HANDOFF (rolling)
 
+## December 13, 2026 • Career Tree review branch
+
+The [current review](docs/CAREERORY-REVIEW-2026-12-13.md) and [deployment guide](DEPLOY.md) describe the changes on this branch. The eight-section option is implemented for evaluation. It preserves one design, anonymous portfolio access and owner moderation. This entry records development work only. The live environment and founding-profile count have not been checked. The September entries below are historical.
+
 ## 1. State (2026-09-09)
 LIVE at https://webume-bradgpowell1123-2659s-projects.vercel.app (public, Vercel Authentication OFF). Gate A shipped. Codex PR #2 (executive refinement, career chapter pages, evidence links, one-use testimonial invites, Stripe sync) MERGED to main 9/06 and auto-deployed; main = tsc clean, 43 tests green (9/09). Still 0 real profiles: Brad's account holds SAMPLE data. Plan of record = `dev/my-assistant/notes/webume-build/07-vision-plan-v2-2026-09-05.md`. PDR §5 locked rules still govern.
 

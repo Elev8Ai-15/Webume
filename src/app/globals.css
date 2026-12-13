@@ -53,6 +53,8 @@
 
 /* Light counterpart (auto-derived by LuxeCraft, AA-tuned). Unused for now: html carries .dark. */
 :root {
+  --font-fraunces: "Fraunces Variable";
+  --font-manrope: "Manrope Variable";
   --background: oklch(0.9705 0.006 43.34);
   --foreground: oklch(0.2268 0.0179 24.52);
   --card: oklch(0.9404 0.0061 43.33);
@@ -604,3 +606,29 @@ input[type="file"]:focus-visible {
     break-inside: avoid;
   }
 }
+
+.tree-motif {
+  position:absolute;
+  inset:0 0 0 auto;
+  width:32%;
+  z-index:-1;
+  opacity:.9;
+  mask-image:linear-gradient(90deg,transparent,black 35%);
+}
+.tree-motif i {
+  --x: 0px;
+  position:absolute;
+  width:150px;
+  height:420px;
+  top:-95px;
+  right:var(--x);
+  border-radius:100px;
+  transform:rotate(33deg);
+  background:linear-gradient(80deg,rgba(217,90,107,.02),rgba(217,90,107,.24));
+  border:1px solid rgba(255,170,180,.34);
+  box-shadow:inset -4px 0 18px rgba(255,146,154,.12), 7px 0 16px rgba(7,10,21,.2);
+}
+.tree-motif i:nth-child(2) {--x:60px;}
+.tree-motif i:nth-child(3) {--x:120px;}
+.tree-motif i:nth-child(4) {--x:180px;}
+@media (max-width:1050px) {.tree-motif {opacity:.22}}

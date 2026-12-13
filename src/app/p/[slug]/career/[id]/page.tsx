@@ -19,6 +19,7 @@ export default async function PublicCareerPage({
     <CareerChapter
       name={result.profileData.basics.name}
       experience={experience}
+      chapters={result.profileData.experience}
       backHref={`/p/${slug}`}
       evidence={evidence}
     />

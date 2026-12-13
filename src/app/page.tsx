@@ -1,3 +1,4 @@
+import { sampleOnly } from "@/lib/preview";
 import Link from "next/link";
 
 const pillPrimary =
@@ -15,41 +16,66 @@ const steps = [
   {
     n: "01",
     title: "Upload your old resume",
-    body: "Any file, any age. Even that PDF from three jobs ago. Or type it in, no file needed.",
+    body: "Start with a PDF, DOCX or TXT file. You can also type or dictate your story.",
   },
   {
     n: "02",
     title: "We build your living profile",
-    body: "Your history becomes a clean, structured profile you can update in seconds.",
+    body: "Review each role. Add the projects, challenges and results that tell the full story.",
   },
   {
     n: "03",
     title: "Share your link anywhere",
-    body: "One link for recruiters, clients, or anyone who asks. Never attach a PDF again.",
+    body: "Give recruiters a public link or QR code. They can read your portfolio without signing up.",
   },
 ];
 
 const features = [
-  ["Every job is a page", "Photos from the floor, the crew, the awards wall. Not four lines."],
-  ["Numbers that matter", "Sales, people trained, ratings. The proof employers scan for."],
-  ["Coworkers vouch", "Real people back your story, on the job where it happened."],
+  [
+    "Every job is a page",
+    "Show the work behind each title with photos, milestones and project details.",
+  ],
+  [
+    "Numbers that matter",
+    "Sales, people trained, ratings. The proof employers scan for.",
+  ],
+  [
+    "Coworkers vouch",
+    "Invite a colleague to write a recommendation. You decide what appears.",
+  ],
   ["One link, forever", "Update it in seconds. Send it in every application."],
 ];
 
 export default function HomePage() {
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
+      {sampleOnly && (
+        <aside className="bg-primary/10 px-5 py-3 text-center text-sm">
+          Sample preview · Account features are disabled.{" "}
+          <Link className="text-primary underline" href="/example">
+            Open the example portfolio
+          </Link>
+        </aside>
+      )}
       {/* Nav */}
       <header className="relative z-20 mx-auto flex w-full max-w-6xl items-center justify-between px-6 py-5">
         <span className="font-heading text-2xl">Careerory</span>
-        <nav className="flex items-center gap-3 text-sm">
-          <Link href="/sign-in" className="px-3 py-2 text-muted-foreground transition-colors hover:text-foreground">
-            Sign in
-          </Link>
-          <Link href="/sign-up" className="rounded-full border border-primary/50 px-4 py-2 font-medium text-primary transition-colors hover:bg-primary hover:text-primary-foreground">
-            Get started
-          </Link>
-        </nav>
+        {!sampleOnly && (
+          <nav className="flex items-center gap-3 text-sm">
+            <Link
+              href="/sign-in"
+              className="px-3 py-2 text-muted-foreground transition-colors hover:text-foreground"
+            >
+              Sign in
+            </Link>
+            <Link
+              href="/sign-up"
+              className="rounded-full border border-primary/50 px-4 py-2 font-medium text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
+            >
+              Get started
+            </Link>
+          </nav>
+        )}
       </header>
 
       {/* Hero */}
@@ -74,19 +100,26 @@ export default function HomePage() {
               instead of a resume.
             </p>
             <div className="mt-9 flex flex-col gap-3 sm:flex-row">
-              <Link href="/sign-up" className={pillPrimary}>
-                Build my Careerory &mdash; free
-              </Link>
-              <Link href="/sign-up" className={pillOutline}>
-                Upload a resume instead
+              {!sampleOnly && (
+                <Link href="/sign-up" className={pillPrimary}>
+                  Build my Careerory &mdash; free
+                </Link>
+              )}
+              <Link href="/example" className={pillOutline}>
+                Explore a sample portfolio
               </Link>
             </div>
-            <p className="mt-4 text-xs text-muted-foreground">Five minutes. No card. You own your data.</p>
+            <p className="mt-4 text-xs text-muted-foreground">
+              No card required. You own your career data.
+            </p>
           </div>
 
           {/* Card stack */}
           <div className="lx-stack relative mx-auto w-full max-w-md lg:max-w-none">
-            <div className="lx-float absolute -inset-10 -z-10" aria-hidden="true">
+            <div
+              className="lx-float absolute -inset-10 -z-10"
+              aria-hidden="true"
+            >
               <i className="lx-f1" style={{ left: "6%", top: "12%" }} />
               <i className="lx-f2" style={{ left: "88%", top: "18%" }} />
               <i className="lx-f3" style={{ left: "70%", top: "70%" }} />
@@ -94,11 +127,13 @@ export default function HomePage() {
 
             {/* Back layer: the old resume */}
             <div className="lx-layer-back lx-glass absolute inset-x-6 -top-6 hidden rounded-2xl p-6 lg:block">
-              <p className="text-[11px] font-medium tracking-[0.18em] text-muted-foreground uppercase">Before</p>
+              <p className="text-[11px] font-medium tracking-[0.18em] text-muted-foreground uppercase">
+                Before
+              </p>
               <p className="mt-3 font-mono text-[12px] leading-5 text-muted-foreground">
-                Bayline Market &mdash; Store Manager, 2015&ndash;Present. Managed daily
-                operations. Responsible for staff, scheduling, inventory, and customer
-                service. Improved store performance.
+                Bayline Market &mdash; Store Manager, 2015&ndash;Present.
+                Managed daily operations. Responsible for staff, scheduling,
+                inventory, and customer service. Improved store performance.
               </p>
             </div>
 
@@ -106,9 +141,13 @@ export default function HomePage() {
             <div className="lx-layer-mid lx-gradient-border relative rounded-2xl p-6 sm:p-7">
               <div className="flex items-start justify-between gap-4">
                 <div>
-                  <p className="text-[11px] font-medium tracking-[0.18em] text-primary uppercase">Your Careerory</p>
+                  <p className="text-[11px] font-medium tracking-[0.18em] text-primary uppercase">
+                    Your Careerory
+                  </p>
                   <h3 className="mt-2 text-3xl leading-none">Store Manager</h3>
-                  <p className="mt-1 text-sm text-muted-foreground">Bayline Market &middot; 2015 &ndash; Present</p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Bayline Market &middot; 2015 &ndash; Present
+                  </p>
                 </div>
                 <span className="shrink-0 rounded-full border border-primary/40 px-3 py-1 text-[11px] font-medium text-primary">
                   Promoted twice
@@ -120,9 +159,14 @@ export default function HomePage() {
                   ["38", "People trained"],
                   ["4.8★", "Store rating"],
                 ].map(([v, l]) => (
-                  <div key={l} className="rounded-xl border border-white/10 bg-background/60 px-2 py-3 text-center">
+                  <div
+                    key={l}
+                    className="rounded-xl border border-white/10 bg-background/60 px-2 py-3 text-center"
+                  >
                     <p className="font-heading text-2xl text-primary">{v}</p>
-                    <p className="mt-1 text-[10px] text-muted-foreground">{l}</p>
+                    <p className="mt-1 text-[10px] text-muted-foreground">
+                      {l}
+                    </p>
                   </div>
                 ))}
               </div>
@@ -135,18 +179,27 @@ export default function HomePage() {
                   />
                 ))}
               </div>
-              <p className="mt-2 text-[11px] text-muted-foreground">The 2019 remodel &middot; the crew &middot; the awards wall</p>
+              <p className="mt-2 text-[11px] text-muted-foreground">
+                The 2019 remodel &middot; the crew &middot; the awards wall
+              </p>
             </div>
 
             {/* Front layer: a coworker testimonial */}
             <div className="lx-layer-front lx-beam relative mt-4 max-w-[340px] rounded-2xl p-5 lg:absolute lg:-bottom-16 lg:left-0 lg:mt-0">
-              <p className="text-[11px] font-medium tracking-[0.18em] text-primary uppercase">Coworker vouch</p>
-              <p className="mt-2 text-[15px] leading-snug">
-                &ldquo;We ran the whole 2019 remodel together. Never missed a day, never lost the crew.&rdquo;
+              <p className="text-[11px] font-medium tracking-[0.18em] text-primary uppercase">
+                Coworker vouch
               </p>
-              <p className="mt-3 text-xs text-muted-foreground">Assistant Manager &middot; worked together 2017&ndash;2021</p>
+              <p className="mt-2 text-[15px] leading-snug">
+                &ldquo;We ran the whole 2019 remodel together. Never missed a
+                day, never lost the crew.&rdquo;
+              </p>
+              <p className="mt-3 text-xs text-muted-foreground">
+                Assistant Manager &middot; worked together 2017&ndash;2021
+              </p>
             </div>
-            <p className="mt-6 text-center text-[11px] text-muted-foreground lg:absolute lg:-bottom-24 lg:right-0 lg:mt-0">Example profile</p>
+            <p className="mt-6 text-center text-[11px] text-muted-foreground lg:absolute lg:-bottom-24 lg:right-0 lg:mt-0">
+              Example profile
+            </p>
           </div>
         </div>
       </section>
@@ -157,7 +210,9 @@ export default function HomePage() {
           {band.map(([n, l]) => (
             <div key={l} className="flex items-center gap-4 sm:justify-center">
               <p className="font-heading text-5xl leading-none">{n}</p>
-              <p className="max-w-[200px] text-sm font-medium leading-snug opacity-85">{l}</p>
+              <p className="max-w-[200px] text-sm font-medium leading-snug opacity-85">
+                {l}
+              </p>
             </div>
           ))}
         </div>
@@ -166,13 +221,18 @@ export default function HomePage() {
       {/* How it works */}
       <section className="relative px-6 py-24">
         <div className="mx-auto max-w-6xl">
-          <p className="text-center text-[12px] font-medium tracking-[0.28em] text-primary uppercase">How it works</p>
+          <p className="text-center text-[12px] font-medium tracking-[0.28em] text-primary uppercase">
+            How it works
+          </p>
           <h2 className="mt-4 text-center text-4xl text-balance sm:text-5xl">
             From old PDF to a career home in three moves.
           </h2>
           <div className="mt-14 grid gap-5 md:grid-cols-3">
             {steps.map((s, i) => (
-              <div key={s.n} className="lx-glass group relative overflow-hidden rounded-2xl p-6 transition-transform duration-300 hover:-translate-y-1">
+              <div
+                key={s.n}
+                className="lx-glass group relative overflow-hidden rounded-2xl p-6 transition-transform duration-300 hover:-translate-y-1"
+              >
                 <div
                   className="h-28 rounded-xl bg-gradient-to-br from-[var(--glow-1)]/40 via-[var(--glow-2)]/25 to-transparent"
                   style={{ opacity: 1 - i * 0.2 }}
@@ -180,7 +240,9 @@ export default function HomePage() {
                 />
                 <p className="mt-5 font-heading text-3xl text-primary">{s.n}</p>
                 <h3 className="mt-2 text-2xl">{s.title}</h3>
-                <p className="mt-2 text-[15px] leading-relaxed text-muted-foreground">{s.body}</p>
+                <p className="mt-2 text-[15px] leading-relaxed text-muted-foreground">
+                  {s.body}
+                </p>
               </div>
             ))}
           </div>
@@ -192,14 +254,16 @@ export default function HomePage() {
         <div className="lx-atmo" aria-hidden="true" />
         <div className="relative mx-auto grid max-w-6xl items-center gap-14 lg:grid-cols-2">
           <div>
-            <p className="text-[12px] font-medium tracking-[0.28em] text-primary uppercase">Why Careerory</p>
+            <p className="text-[12px] font-medium tracking-[0.28em] text-primary uppercase">
+              Why Careerory
+            </p>
             <h2 className="mt-4 text-4xl text-balance sm:text-5xl">
               Be honest &mdash; where is your resume right now?
             </h2>
             <p className="mt-6 text-lg leading-relaxed text-muted-foreground">
-              An old file on a dead laptop? A PDF you&rsquo;d have to rewrite from
-              memory? Every job change starts with rebuilding it from scratch.
-              That ends today.
+              An old file on a dead laptop? A PDF you&rsquo;d have to rewrite
+              from memory? Every job change starts with rebuilding it from
+              scratch. That ends today.
             </p>
             <p className="mt-4 text-lg leading-relaxed text-muted-foreground">
               Ten years of real work should not be four lines that get six
@@ -210,7 +274,9 @@ export default function HomePage() {
             {features.map(([t, b]) => (
               <div key={t} className="lx-gradient-border rounded-2xl p-5">
                 <h3 className="text-xl">{t}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{b}</p>
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                  {b}
+                </p>
               </div>
             ))}
           </div>
@@ -229,8 +295,11 @@ export default function HomePage() {
             anytime. No feed, no followers, no noise.
           </p>
           <div className="mt-10 flex justify-center">
-            <Link href="/sign-up" className={pillPrimary}>
-              Build my Careerory &mdash; free
+            <Link
+              href={sampleOnly ? "/example" : "/sign-up"}
+              className={pillPrimary}
+            >
+              {sampleOnly ? "View the example" : "Build my Careerory — free"}
             </Link>
           </div>
         </div>
@@ -239,11 +308,25 @@ export default function HomePage() {
       {/* Footer */}
       <footer className="border-t border-white/10 px-6 py-10">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 sm:flex-row">
-          <p className="font-heading text-lg text-muted-foreground">The last resume you&rsquo;ll ever make.</p>
-          <nav className="flex gap-6 text-sm">
-            <Link href="/sign-in" className="text-muted-foreground transition-colors hover:text-foreground">Sign in</Link>
-            <Link href="/sign-up" className="text-muted-foreground transition-colors hover:text-foreground">Sign up</Link>
-          </nav>
+          <p className="font-heading text-lg text-muted-foreground">
+            The last resume you&rsquo;ll ever make.
+          </p>
+          {!sampleOnly && (
+            <nav className="flex gap-6 text-sm">
+              <Link
+                href="/sign-in"
+                className="text-muted-foreground transition-colors hover:text-foreground"
+              >
+                Sign in
+              </Link>
+              <Link
+                href="/sign-up"
+                className="text-muted-foreground transition-colors hover:text-foreground"
+              >
+                Sign up
+              </Link>
+            </nav>
+          )}
         </div>
       </footer>
     </div>

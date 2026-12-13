@@ -52,25 +52,19 @@ export async function POST(req: Request) {
     const email = email_addresses[0]?.email_address;
     const name = [first_name, last_name].filter(Boolean).join(" ") || undefined;
 
-    await db.user
-      .update({
-        where: { clerkId: id },
-        data: {
-          ...(email && { email }),
-          ...(name && { name }),
-        },
-      })
-      .catch(() => {
-        // User may not exist in our DB yet
-      });
+    await db.user.updateMany({
+      where: { clerkId: id },
+      data: {
+        ...(email && { email }),
+        ...(name && { name }),
+      },
+    });
   }
 
   if (evt.type === "user.deleted") {
     const { id } = evt.data;
     if (id) {
-      await db.user.delete({ where: { clerkId: id } }).catch(() => {
-        // User may not exist in our DB
-      });
+      await db.user.deleteMany({ where: { clerkId: id } });
     }
   }
 

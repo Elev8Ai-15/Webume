@@ -1,5 +1,7 @@
 "use server";
 
+import { aiProvider } from "@/lib/ai/provider";
+import { reserveUsage } from "@/lib/ai/usage";
 import { z } from "zod";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
@@ -8,14 +10,14 @@ import { tailorResumeWithAI } from "@/lib/ai/tailor-resume";
 import { isPremiumUser } from "@/lib/stripe/plans";
 import { getProfileByClerkId } from "@/lib/profile/profile.service";
 import type { ActionState } from "@/lib/types/actions";
-import type { TailorResult } from "@/lib/ai/tailor-resume";
+import type { SavedDraft } from "@/lib/schemas/application.schema";
 
 export async function tailorResume(
   jobTitle: string,
   company: string,
   jobDescription: string,
   jobUrl?: string,
-): Promise<ActionState<TailorResult>> {
+): Promise<ActionState<SavedDraft>> {
   const { userId } = await auth();
   if (!userId) return { success: false, error: "Not authenticated" };
 
@@ -49,6 +51,13 @@ export async function tailorResume(
     };
 
   try {
+    if (!aiProvider())
+      return { success: false, error: "The AI provider is unavailable." };
+    if (!(await reserveUsage(user.id, "applications")))
+      return {
+        success: false,
+        error: "Daily application limit reached. Try again tomorrow.",
+      };
     const result = await tailorResumeWithAI(
       profileData,
       jobTitle,
@@ -57,7 +66,8 @@ export async function tailorResume(
     );
 
     // Save tailored resume to DB
-    await db.tailoredResume.create({
+    const saved = await db.tailoredResume.create({
+      select: { id: true },
       data: {
         userId: user.id,
         jobTitle,
@@ -70,12 +80,12 @@ export async function tailorResume(
 
     revalidatePath("/tailor");
 
-    return { success: true, data: result };
-  } catch (error) {
-    console.error("Tailor error:", error);
+    return { success: true, data: { ...result, draftId: saved.id } };
+  } catch {
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Failed to tailor resume",
+      error:
+        "We couldn’t produce a checked draft. Review your profile and try again.",
     };
   }
 }

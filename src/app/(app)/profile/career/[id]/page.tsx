@@ -20,6 +20,7 @@ export default async function PrivateCareerPage({
     <CareerChapter
       name={result.profileData.basics.name}
       experience={experience}
+      chapters={result.profileData.experience}
       backHref="/profile"
       evidence={evidence}
     />
