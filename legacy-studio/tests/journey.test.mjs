@@ -94,6 +94,7 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   const Home = (await import('../app/page.tsx')).default
   const Room = (await import('../app/interview/room.tsx')).default
   const Dashboard = (await import('../app/revenue/dashboard.tsx')).default
+  const Market = (await import('../app/marketplace/storefront.tsx')).default
   const Hub = (await import('../app/partners/hub.tsx')).default
   const Stories = (await import('../app/stories/studio.tsx')).default
   const all = (s, root = document) => [...root.querySelectorAll(s)]
@@ -118,15 +119,17 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
     root = createRoot(one('#root'))
     root.render(
       React.createElement(
-        path.startsWith('/revenue')
-          ? Dashboard
-          : path.startsWith('/partners')
-            ? Hub
-            : path.startsWith('/interview')
-              ? Room
-              : path.startsWith('/stories')
-                ? Stories
-                : Home,
+        path.startsWith('/marketplace')
+          ? Market
+          : path.startsWith('/revenue')
+            ? Dashboard
+            : path.startsWith('/partners')
+              ? Hub
+              : path.startsWith('/interview')
+                ? Room
+                : path.startsWith('/stories')
+                  ? Stories
+                  : Home,
       ),
     )
     await settle()
@@ -839,6 +842,57 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   has('Invoice voided')
   await click('Refresh revenue')
   has('Void')
+  await mount('/marketplace?mode=sample')
+  has('4 cases available')
+  await click('Retail')
+  has('1 case available')
+  await set('Search expertise', 'no-such-case')
+  has('No cases match')
+  await click('Clear filters')
+  await click('Open When carton seams split')
+  await click('Request owner approval instead')
+  has('Requested')
+  await click('Cancel request')
+  has('Cancelled')
+  await click('Explore')
+  await click('Open When carton seams split')
+  await check()
+  await click('Simulate Pilot checkout')
+  has('5 of 5 matches left')
+  await check()
+  await click('Lock and compare')
+  has('4 of 5 matches left')
+  has('Licensed clue')
+  await click('Lock assisted answer')
+  has('Awaiting grade')
+  await click('Review sample answer')
+  has('Fictional closed record')
+  await check()
+  await click('Record outcome')
+  has('Review complete')
+  await click('Return to buyer')
+  has('Reviewer’s answer')
+  has('Both lines used the same affected lot')
+  assert(!text(document.body).includes('The closed report linked'))
+  await mount('/marketplace?mode=sample#questions')
+  has('Confirmed')
+  has('Reviewer’s answer')
+  await click('View as owner')
+  await click('Hide listing')
+  await click('Create listing')
+  await fill({
+    'Listing title': 'Seam splits on different lines',
+    'Summary for buyers': 'A historical comparison of packaging incidents across shifts.',
+  })
+  await check()
+  await click('Publish to readers')
+  await click('View as buyer')
+  has('Seam splits on different lines')
+  await mount('/revenue?mode=sample&org=market-sample')
+  has('$475')
+  await mount('/marketplace')
+  has('Manage listings')
+  assert(!text(document.body).includes('Seam splits on different lines'))
   console.log(
     'Total labels',
     buttons.size,

@@ -19,6 +19,7 @@ import {
   LockKeyhole,
   BriefcaseBusiness,
   BookOpenCheck,
+  Store,
 } from 'lucide-react'
 import {
   empty,
@@ -352,6 +353,14 @@ export default function Home() {
                     <small>Manage reviewers, licenses and past tickets.</small>
                   </span>
                   <span>Open desk</span>
+                </a>
+                <a href={'/marketplace?mode=' + mode} className="story-banner">
+                  <Store size={22} aria-hidden="true" />
+                  <span>
+                    <b>Marketplace</b>
+                    <small>Find reviewed expertise for a past incident.</small>
+                  </span>
+                  <span>Browse cases</span>
                 </a>
                 <a href={'/revenue?mode=' + mode} className="story-banner">
                   <ChartNoAxesCombined size={22} aria-hidden="true" />

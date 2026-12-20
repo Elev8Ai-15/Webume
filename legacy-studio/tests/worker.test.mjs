@@ -100,6 +100,26 @@ test('compiled Worker enforces the request boundary and persists a sample throug
   assert.equal((await write('{', good)).status, 400)
   assert.equal((await write(message, good)).status, 200)
   assert.equal((await write(message, good)).status, 409)
+  const market = { mode: 'sample', orgId: 'market-sample', as: 'reader' }
+  const landing = await mf.dispatchFetch('http://localhost/marketplace?mode=sample', {
+    headers: identity,
+  })
+  assert.equal(landing.status, 200)
+  assert.match(await landing.text(), /marketplace/i)
+  const browse = await api(market)
+  assert.equal(browse.status, 200)
+  const catalog = await browse.json()
+  assert.equal(catalog.view.market.listings.length, 4)
+  assert(!JSON.stringify(catalog).includes('Creases followed'))
+  const purchase = {
+    ...market,
+    version: 1,
+    cmd: { type: 'order', listing: 'seals', plan: 'pilot', simulate: true, confirm: true },
+  }
+  assert.equal((await api(purchase, {}, {})).status, 401)
+  assert.equal((await api(purchase, { origin: 'https://elsewhere.example' })).status, 403)
+  assert.equal((await api({ ...purchase, mode: 'personal' })).status, 400)
+  assert.equal((await api({ ...purchase, cmd: { ...purchase.cmd, paid: true } })).status, 400)
   const saved = await (await read()).json()
   assert.equal(saved.data.profile.name, 'Fixture author')
   assert.equal(saved.version, 1)

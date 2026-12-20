@@ -764,7 +764,7 @@ function paymentSetup(plan = 'pilot') {
   }
   const send = (type, id = b.id) =>
     stripeAction(o, commandFor(type, id), stripeFixture, 'a', now, fetchStub)
-  return { o, b, send, fixtures, calls, charge, session, intent }
+  return { o, b, send, fixtures, calls, charge, session, intent, fetchStub }
 }
 test('Stripe adapter blocks live mode, wrong owner, redirected Checkout and mismatched payments', async () => {
   assert(
@@ -893,4 +893,262 @@ test('Stripe Connect sandbox validates transfer destination, retrieves a prior r
   assert.equal(o.billing.distributions.length, 1)
   assert.equal(b.refunded, 1000)
   assert.throws(() => activeBill(o, now))
+})
+
+const publish = (id) => ({
+  type: 'publishListing',
+  id,
+  headline: 'Carton study',
+  overview: 'A redacted study of split seams across packing lines.',
+  category: 'Packaging',
+  confirm: true,
+})
+const buy = (listing, simulate = true) => ({
+  type: 'order',
+  listing,
+  plan: 'pilot',
+  simulate,
+  confirm: true,
+})
+const storeId = 'market-sample'
+const demoShop = async (t) => {
+  const db = await dbTest(t)
+  const mode = 'sample'
+  let now = Date.UTC(2026, 11, 20)
+  const state = () => load(db, partition(actor.userId, mode))
+  const act = async (as, cmd, version) =>
+    partners(
+      db,
+      actor,
+      { mode, orgId: storeId, as, cmd, version: version ?? (await state()).version },
+      now,
+    )
+  const buyer = async (cmd, version) => (await act('reader', cmd, version)).view
+  const owner = async (cmd) => (await act(undefined, cmd)).view
+  const expert = async (cmd) => (await act('expert', cmd)).view
+  return { state, act, buyer, owner, expert, db, now, later: (days) => (now += day * days) }
+}
+test('Marketplace remains private until listed, with redacted buyer access and an owner-only test invoice', async (t) => {
+  const { owner, act, issue, expert, source, state } = await team(t)
+  const id = await issue()
+  const read = async (cmd) => (await act(reader, cmd)).view
+  assert.deepEqual((await read()).market.listings, [])
+  await assert.rejects(read(publish(id)))
+  await owner(publish(id))
+  await assert.rejects(owner(publish(id)))
+  const view = await read(),
+    listing = view.market.listings[0].id
+  for (const value of [
+    source,
+    c.title,
+    c.clue,
+    c.evidence,
+    c.cause,
+    c.origin,
+    verdict.note,
+    other.email,
+    'Closed trial 1',
+  ])
+    assert(!JSON.stringify(view).includes(value))
+  assert.deepEqual((await act(other)).view.market.listings, [])
+  await assert.rejects(read(buy(listing)))
+  await assert.rejects(read({ ...buy(listing, false), cents: 1 }))
+  await assert.rejects(read({ ...testCmd, listing }))
+  const order = (await read(buy(listing, false))).market.orders[0]
+  assert.equal(order.status, 'Requested')
+  assert.equal(order.by, undefined)
+  await assert.rejects(read(buy(listing, false)))
+  const approveOrder = { type: 'resolveOrder', accept: true, id: order.id, confirm: true }
+  await assert.rejects(read(approveOrder))
+  await assert.rejects(act(other, approveOrder))
+  await owner(approveOrder)
+  await assert.rejects(owner(approveOrder))
+  const invoice = (await state()).data.organizations[0].billing.bills[0]
+  assert.equal(invoice.provider, 'stripe')
+  assert.equal(invoice.cents, 50000)
+  assert(!invoice.paid)
+  assert.equal((await read()).market.orders[0].status, 'Open')
+  await assert.rejects(read({ ...testCmd, listing }))
+  await owner({ type: 'remove', id: await expert() })
+  assert.equal((await read()).market.listings.length, 0)
+})
+test('Sample catalog is read-only until checkout, scopes matches and consumes no use on a miss', async (t) => {
+  const { buyer, owner, state } = await demoShop(t)
+  const initial = await buyer()
+  assert.equal(initial.market.listings.length, 4)
+  assert.equal((await state()).version, 0)
+  assert.equal((await state()).data.organizations.length, 0)
+  await assert.rejects(buyer({ ...testCmd, listing: 'seals' }))
+  await assert.rejects(buyer(buy('invented')))
+  await assert.rejects(owner(buy('seals')))
+  const paid = await buyer(buy('seals'))
+  assert.equal(paid.usage.remaining, 5)
+  await assert.rejects(buyer(buy('seals'), 0), Conflict)
+  await assert.rejects(buyer(buy('seals')))
+  const wrong = await buyer({ ...testCmd, listing: 'inserts' })
+  assert.equal(wrong.runs[0].status, 'No match')
+  assert.equal(wrong.usage.remaining, 5)
+  await assert.rejects(buyer({ ...testCmd, listing: 'labels', ticket: 'RD-2' }))
+  const hit = await buyer({ ...testCmd, listing: 'seals', ticket: 'RD-2' })
+  assert.equal(hit.runs[0].hint.clue, c.clue)
+  assert.equal(hit.usage.remaining, 4)
+  assert.equal((await buyer()).usage.remaining, 4)
+  await assert.rejects(buyer({ ...testCmd, listing: 'seals', ticket: 'rd2' }))
+  const o = (await state()).data.organizations.find((o) => o.id === storeId)
+  assert.equal(o.billing.bills.length, 1)
+  assert.equal(o.grants[0].license.used, 1)
+  assert.equal(o.grants[3].license.used, 0)
+})
+test('Marketplace reply is distinct from reviewer notes, credited once and withheld after refund', async (t) => {
+  const { buyer, owner, expert, act, db, now, state } = await demoShop(t)
+  await buyer(buy('seals'))
+  const id = (await buyer({ ...testCmd, listing: 'seals' })).runs[0].id
+  await buyer({
+    type: 'answer',
+    id,
+    answer: 'The same supplier lot affected two lines.',
+    minutes: 6,
+  })
+  const grade = { type: 'grade', id, usual: false, ...verdict }
+  const approved = { ...grade, reply: 'Compare affected stock across equivalent lines.' }
+  await assert.rejects(expert(grade))
+  await assert.rejects(buyer(approved))
+  await assert.rejects(owner(approved))
+  await assert.rejects(act('labels-expert', approved))
+  await expert(approved)
+  await assert.rejects(expert(approved))
+  const result = (await buyer()).runs[0]
+  assert.equal(result.status, 'Confirmed')
+  assert.equal(result.reply, approved.reply)
+  assert(!result.hint && !result.note && !result.comparison)
+  assert(!JSON.stringify(result).includes(verdict.note))
+  const { data, version } = await state()
+  assert.equal(data.credits.filter((x) => x.id === id).length, 1)
+  const bill = data.organizations.find((o) => o.id === storeId).billing.bills[0]
+  await revenue(
+    db,
+    actor,
+    {
+      mode: 'sample',
+      orgId: storeId,
+      version,
+      cmd: { type: 'refund', id: bill.id, confirm: true },
+    },
+    {},
+    now,
+  )
+  assert(!(await buyer()).runs[0].reply)
+  assert(!(await buyer()).market.funded)
+})
+test('Market requests can be cancelled, declined and blocked on removal or withdrawal', async (t) => {
+  const { act, owner, issue, source, studio } = await team(t)
+  const id = await issue()
+  const read = async (cmd) => (await act(reader, cmd)).view.market
+  const order = async () => (await read(buy((await read()).listings[0].id, false))).orders[0].id
+  await owner(publish(id))
+  const a = await order()
+  await assert.rejects(owner({ type: 'cancelOrder', id: a }))
+  assert.equal((await read({ type: 'cancelOrder', id: a })).orders[0].status, 'Cancelled')
+  const b = await order()
+  await owner({ type: 'resolveOrder', accept: false, confirm: true, id: b })
+  assert.equal((await read()).orders[0].status, 'Declined')
+  const third = await order()
+  const hide = { type: 'hideListing', id }
+  await assert.rejects(read(hide))
+  await owner(hide)
+  assert.equal((await read()).listings.length, 0)
+  await owner(publish(id))
+  await assert.rejects(owner({ type: 'resolveOrder', accept: true, confirm: true, id: third }))
+  await studio({ type: 'withdraw', id: source })
+  assert.equal((await read()).listings.length, 0)
+})
+test('All fictional marketplace examples match their intended case and only that listing', async (t) => {
+  const { buyer, later } = await demoShop(t)
+  const { examples } = await import('../app/marketplace/examples.ts')
+  const view = await buyer(buy('seals'))
+  for (const item of view.market.listings) {
+    const run = (
+      await buyer({
+        ...testCmd,
+        listing: item.id,
+        ticket: 'Test-' + item.id,
+        query: examples[item.id].query,
+        model: item.model,
+      })
+    ).runs[0]
+    assert.equal(run.status, 'Answer needed', item.id)
+  }
+  later(91)
+  const expired = await buyer()
+  assert.equal(expired.market.listings.length, 0)
+  assert(expired.runs.every((x) => !x.hint))
+})
+
+test('Three personal accounts complete a purchase request, mocked Checkout, last use, reply and refund', async (t) => {
+  const { db, orgId, state, owner, act, issue } = await team(t)
+  const id = await issue(1, 10)
+  await owner(publish(id))
+  const buyer = async (cmd) => (await act(reader, cmd)).view
+  const listing = (await buyer()).market.listings[0].id
+  const request = (await buyer(buy(listing, false))).market.orders[0]
+  await owner({ type: 'resolveOrder', accept: true, id: request.id, confirm: true })
+  const bill = (await state()).data.organizations[0].billing.bills[0]
+  const { fetchStub, session, charge } = paymentSetup()
+  session.client_reference_id = bill.id
+  const finance = async (type) =>
+    revenue(
+      db,
+      actor,
+      {
+        mode: 'personal',
+        orgId,
+        version: (await state()).version,
+        cmd: type === 'sync' ? { type, id: bill.id } : type ? commandFor(type, bill.id) : undefined,
+      },
+      stripeFixture,
+      now,
+      fetchStub,
+    )
+  await finance('checkout')
+  await finance('sync')
+  assert(!(await buyer()).market.funded)
+  Object.assign(session, { status: 'complete', payment_status: 'paid' })
+  await finance('sync')
+  const funded = await buyer()
+  assert(funded.market.funded)
+  for (const value of [session.id, bill.id, charge.id, other.email, verdict.note, c.evidence])
+    assert(!JSON.stringify(funded).includes(value))
+  const compared = await buyer({ ...testCmd, listing })
+  assert.equal(compared.market.listings.length, 0)
+  assert.equal(compared.usage.remaining, 4)
+  const run = compared.runs[0]
+  assert.equal(run.hint.clue, c.clue)
+  const locked = await buyer({
+    type: 'answer',
+    id: run.id,
+    answer: 'Compare supplier lots across lines.',
+    minutes: 5,
+  })
+  assert(!locked.runs[0].sampleReviewer)
+  await assert.rejects(buyer({ ...testCmd, listing, ticket: 'RD-2' }))
+  const reply = 'The reported lot variation explains the two affected lines.'
+  await act(other, { type: 'grade', id: run.id, usual: false, ...verdict, reply })
+  const result = (await buyer()).runs[0]
+  assert.equal(result.reply, reply)
+  assert(!result.note)
+  assert.equal((await finance()).reports[0].metrics.remaining, 2500)
+  charge.amount_refunded = bill.cents
+  const refunded = await finance('sync')
+  assert.equal(refunded.reports[0].metrics.remaining, 0)
+  assert(!(await buyer()).runs[0].reply)
+})
+test('Removing a listing prevents a fresh match through either marketplace or organization search', async (t) => {
+  const { buyer, owner } = await demoShop(t)
+  await buyer(buy('seals'))
+  const g = (await owner()).grants.find((g) => g.listing?.id === 'seals')
+  await owner({ type: 'hideListing', id: g.id })
+  await assert.rejects(buyer({ ...testCmd, listing: 'seals' }))
+  const generic = await buyer(testCmd)
+  assert.equal(generic.runs[0].status, 'No match')
+  assert.equal(generic.usage.remaining, 5)
 })

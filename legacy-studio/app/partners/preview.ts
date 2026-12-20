@@ -1,3 +1,4 @@
+import { sampleMarket, sampleShop } from '@/domain/market-fixture'
 // UI rehearsal in unauthenticated development only. No server writes or personal mode.
 import { requestSchema, change, newOrg, project } from '@/domain/partners'
 import { sample, check, type Studio } from '@/domain/studio'
@@ -14,6 +15,7 @@ export function preview(raw: unknown) {
     }
     const s: Studio = state.data
     if (!s.organizations?.length) s.organizations = [newOrg('Harbor Packaging', true, now, true)]
+    if (orgId === sampleShop) sampleMarket(s, now)
     if (cmd?.type === 'create') s.organizations.unshift(newOrg(cmd.name, true, now))
     const o = s.organizations.find((o) => o.id === orgId) ?? s.organizations[0]
     const m = o.members.find((m) => m.id === as && !m.removed)
@@ -32,6 +34,7 @@ export function preview(raw: unknown) {
             fullName: null,
           },
           now,
+          mode,
         )
       state.version++
       sessionStorage.setItem(key, JSON.stringify(state))
@@ -43,7 +46,7 @@ export function preview(raw: unknown) {
       actors: o.members
         .filter((m) => !m.removed)
         .map((m) => ({ id: m.id, email: m.email, role: m.role })),
-      view: project(s, o, m, now),
+      view: project(s, o, m, now, true),
     } satisfies Snapshot)
   } catch (e) {
     return Response.json({ message: (e as Error).message }, { status: 400 })

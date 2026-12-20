@@ -1,4 +1,5 @@
 import { activeBill, permitted, royalty, left, stage, type Account } from './billing.ts'
+import { marketActions, marketChange, marketView, type Listing, type Order } from './market.ts'
 import { z } from 'zod'
 import { check, findMatch, type Studio, type Ticket, type Case } from './studio.ts'
 import type { Actor } from './store.ts'
@@ -10,6 +11,7 @@ const note = field(750, 8)
 const minutes = z.number().finite().min(0).max(10000)
 const confirm = z.literal(true)
 export const action = z.discriminatedUnion('type', [
+  ...marketActions,
   z.object({ type: z.literal('create'), name: field(90, 2) }).strict(),
   z.object({ type: z.literal('pause'), paused: z.boolean() }).strict(),
   z
@@ -40,6 +42,7 @@ export const action = z.discriminatedUnion('type', [
   z
     .object({
       type: z.literal('test'),
+      listing: id.optional(),
       ticket: field(48),
       model: field(75),
       query: field(1400, 6),
@@ -52,6 +55,7 @@ export const action = z.discriminatedUnion('type', [
   z
     .object({
       type: z.literal('grade'),
+      reply: note.optional(),
       id,
       accept: z.boolean(),
       usual: z.boolean(),
@@ -80,7 +84,9 @@ export type Member = {
   removed?: number
   qualification?: { scope: string; reference: string; until: number }
 }
-type Grant = {
+export type Grant = {
+  marketplace?: boolean
+  listing?: Listing
   id: string
   source: string
   revision: number
@@ -91,6 +97,8 @@ type Grant = {
   revoked?: number
 }
 type Trial = {
+  listing?: string
+  reply?: string
   id: string
   reader: string
   ticket: string
@@ -107,6 +115,7 @@ type Trial = {
 }
 export type Organization = {
   billing?: Account
+  orders?: Order[]
   id: string
   name: string
   paused: boolean
@@ -203,6 +212,7 @@ export function change(
   a: Action,
   user: Actor,
   now: number,
+  mode: 'sample' | 'personal' = 'personal',
 ) {
   const log = (detail: string) => o.log.unshift({ by: m?.email ?? 'Owner', detail, at: now })
   let invalidate: string | undefined
@@ -218,6 +228,13 @@ export function change(
     return g
   }
   switch (a.type) {
+    case 'publishListing':
+    case 'hideListing':
+    case 'order':
+    case 'resolveOrder':
+    case 'cancelOrder':
+      marketChange(s, o, m, a, mode, now, inspect)
+      break
     case 'create':
       check(false, 'Create a new workspace first.')
       break
@@ -359,8 +376,15 @@ export function change(
       const pool = o.grants.filter(
         (g) =>
           inspect(s, o, g, now) === 'Active' &&
+          (!a.listing || g.listing?.id === a.listing) &&
+          (!g.marketplace || (!!bill && !!g.listing)) &&
           norm(s.cases.find((c) => c.id === g.source)!.model) === norm(a.model),
       )
+      if (a.listing)
+        check(
+          bill && pool.length === 1,
+          'The selected listing needs a current license and funded package.',
+        )
       const hit = findMatch(
         s.cases.filter((c) => pool.some((g) => g.source === c.id)),
         a.model,
@@ -370,6 +394,7 @@ export function change(
       if (g?.license) g.license.used++
       o.runs.unshift({
         id: uid(),
+        listing: a.listing,
         reader: m.id,
         at: now,
         ticket: a.ticket,
@@ -416,6 +441,10 @@ export function change(
           ),
           'Ticket already in the ledger.',
         )
+        if (r.listing) {
+          check(a.reply, 'Write a redacted reply for the reader.')
+          r.reply = a.reply
+        }
         r.score = {
           accept: a.accept,
           usual: a.usual,
@@ -447,7 +476,12 @@ export function change(
       break
     }
   }
-  if (a.type === 'revoke' || a.type === 'remove' || (a.type === 'pause' && a.paused))
+  if (
+    a.type === 'hideListing' ||
+    a.type === 'revoke' ||
+    a.type === 'remove' ||
+    (a.type === 'pause' && a.paused)
+  )
     return invalidate
   check(
     s.tickets.length <= 120 &&
@@ -460,7 +494,13 @@ export function change(
   return invalidate
 }
 
-export function project(s: Studio, o: Organization, m: Member | undefined, now: number) {
+export function project(
+  s: Studio,
+  o: Organization,
+  m: Member | undefined,
+  now: number,
+  demo = false,
+) {
   const owner = !m,
     ready = !!m?.joined && !o.paused
   const grants = o.grants.flatMap((g) => {
@@ -490,6 +530,7 @@ export function project(s: Studio, o: Organization, m: Member | undefined, now: 
         revision: g.revision,
         status,
         decision: g.decision,
+        listing: owner ? g.listing : undefined,
         license: owner ? g.license : undefined,
         expert: owner ? o.members.find((v) => v.id === g.expert)?.email : undefined,
         facts,
@@ -522,6 +563,9 @@ export function project(s: Studio, o: Organization, m: Member | undefined, now: 
       {
         id: r.id,
         ticket: r.ticket,
+        listing: r.listing,
+        sampleReviewer: demo && reader && open && r.response && !r.score ? g?.expert : undefined,
+        reply: owner || (reader && open) ? r.reply : undefined,
         at: r.at,
         status,
         model: r.model,
@@ -565,6 +609,7 @@ export function project(s: Studio, o: Organization, m: Member | undefined, now: 
       : undefined
   return {
     usage,
+    market: marketView(s, o, m, now, inspect),
     id: o.id,
     name: o.name,
     role: m?.role ?? ('owner' as const),

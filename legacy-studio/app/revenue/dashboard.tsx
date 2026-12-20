@@ -244,6 +244,21 @@ export default function Dashboard() {
             </h1>
           </div>
           <div className="actions">
+            {r && (
+              <a
+                className="link"
+                href={
+                  '/marketplace?mode=' +
+                  mode +
+                  '&org=' +
+                  r.id +
+                  (demo ? '&as=owner' : '') +
+                  '#access'
+                }
+              >
+                Marketplace requests
+              </a>
+            )}
             <a className="link" href={desk}>
               <Building2 />
               Organization desk

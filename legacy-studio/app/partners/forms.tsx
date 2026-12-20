@@ -8,6 +8,7 @@ import {
   UsersRound,
   ShieldCheck,
 } from 'lucide-react'
+import { examples } from '../marketplace/examples'
 import type { Action } from '@/domain/partners'
 import type { Snapshot } from '@/domain/partner-store'
 import { Ask, csv, date } from '../shared'
@@ -556,50 +557,52 @@ function NewTicket({ save, demo, view }: Props) {
     </aside>
   )
 }
-export function Tickets(props: Props) {
+export function Tickets(props: Props & { marketOnly?: boolean }) {
   const { view, save, demo } = props
   const reader = view.role === 'reader',
     owner = view.role === 'owner'
   const active = view.runs.some((r) => r.hint)
   return (
-    <div className={reader ? 'p-columns' : ''}>
+    <div className={reader && !props.marketOnly ? 'p-columns' : ''}>
       <section className="stack">
-        <div className="line">
-          <h2>{owner ? 'Past tickets' : reader ? 'Your tickets' : 'Answers to grade'}</h2>
-          {owner && view.runs.length > 0 && (
-            <button
-              className="link"
-              onClick={() =>
-                csv(
-                  [
+        {!props.marketOnly && (
+          <div className="line">
+            <h2>{owner ? 'Past tickets' : reader ? 'Your tickets' : 'Answers to grade'}</h2>
+            {owner && view.runs.length > 0 && (
+              <button
+                className="link"
+                onClick={() =>
+                  csv(
                     [
-                      'Ticket',
-                      'Timestamp UTC',
-                      'Model',
-                      'Status',
-                      'Usual minutes',
-                      'Assisted minutes',
-                      'Simulated USD',
+                      [
+                        'Ticket',
+                        'Timestamp UTC',
+                        'Model',
+                        'Status',
+                        'Usual minutes',
+                        'Assisted minutes',
+                        'Simulated USD',
+                      ],
+                      ...view.runs.map((r) => [
+                        r.ticket,
+                        new Date(r.at).toISOString(),
+                        r.model,
+                        r.status,
+                        r.minutes,
+                        r.response?.minutes ?? '',
+                        r.status === 'Confirmed' ? 25 : 0,
+                      ]),
                     ],
-                    ...view.runs.map((r) => [
-                      r.ticket,
-                      new Date(r.at).toISOString(),
-                      r.model,
-                      r.status,
-                      r.minutes,
-                      r.response?.minutes ?? '',
-                      r.status === 'Confirmed' ? 25 : 0,
-                    ]),
-                  ],
-                  'Webume-ticket-summary',
-                )
-              }
-            >
-              <Download />
-              Export results
-            </button>
-          )}
-        </div>
+                    'Webume-ticket-summary',
+                  )
+                }
+              >
+                <Download />
+                Export results
+              </button>
+            )}
+          </div>
+        )}
         {!view.runs.length && (
           <p>
             {reader
@@ -631,6 +634,20 @@ export function Tickets(props: Props) {
             </dl>
             {r.reason && <small>{r.reason} No use consumed.</small>}
             {r.note && <p>{r.note}</p>}
+            {r.reply && (
+              <div className="p-terms stack">
+                <b className="gold">Reviewer’s answer</b>
+                <p>{r.reply}</p>
+                <small>For this closed incident only.</small>
+              </div>
+            )}
+            {reader &&
+              r.listing &&
+              r.response &&
+              !r.reply &&
+              ['Confirmed', 'Declined'].includes(r.status) && (
+                <small>The licensed response is no longer available.</small>
+              )}
             {r.hint && (
               <>
                 <div className="p-terms stack">
@@ -657,7 +674,9 @@ export function Tickets(props: Props) {
                     large
                     init={
                       demo
-                        ? 'A packaging lot issue is more likely because the same creases appear on different lines.'
+                        ? r.listing
+                          ? (examples[r.listing]?.assisted ?? '')
+                          : 'A packaging lot issue is more likely because the same creases appear on different lines.'
                         : ''
                     }
                   />
@@ -676,10 +695,15 @@ export function Tickets(props: Props) {
                 </div>
                 <Form
                   label="Record outcome"
-                  confirm="I independently compared both answers against the closed record."
+                  confirm={
+                    r.listing
+                      ? 'I compared both answers with the closed record. The reply is safe to share with this reader.'
+                      : 'I independently compared both answers against the closed record.'
+                  }
                   submit={(f) =>
                     save({
                       type: 'grade',
+                      ...(r.listing ? { reply: f('reply') } : {}),
                       id: r.id,
                       accept: f('decision') === 'yes',
                       usual: f('usual') === 'yes',
@@ -708,10 +732,32 @@ export function Tickets(props: Props) {
                       <option value="no">No · decline</option>
                     </select>
                   </label>
+                  {r.listing && (
+                    <>
+                      {demo && examples[r.listing] && (
+                        <p>Fictional closed record · {examples[r.listing].record}</p>
+                      )}
+                      <Entry
+                        name="reply"
+                        label="Reply to the reader"
+                        min={8}
+                        max={750}
+                        large
+                        init={demo ? examples[r.listing]?.reply : ''}
+                        hint="Give the conclusion and its limits. Remove names and private evidence."
+                      />
+                      <small>
+                        The reasoning below stays with the owner. Only the reply above is shared
+                        with the reader.
+                      </small>
+                    </>
+                  )}
                   <Note
                     init={
                       demo
-                        ? 'The closed report confirmed the same lot affected both lines. The comparison changed the answer.'
+                        ? r.listing
+                          ? (examples[r.listing]?.record ?? '')
+                          : 'The closed report confirmed the same lot affected both lines. The comparison changed the answer.'
                         : ''
                     }
                   />
@@ -722,6 +768,7 @@ export function Tickets(props: Props) {
         ))}
       </section>
       {reader &&
+        !props.marketOnly &&
         (active ? (
           <aside className="notice">
             Finish your open answer before starting another comparison.

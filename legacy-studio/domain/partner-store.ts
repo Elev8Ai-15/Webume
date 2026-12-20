@@ -1,3 +1,4 @@
+import { sampleMarket, sampleShop } from './market-fixture.ts'
 import { load, commit, Conflict, partition, type Actor } from './store.ts'
 import { check } from './studio.ts'
 import { requestSchema, change, newOrg, project, type Member } from './partners.ts'
@@ -18,6 +19,8 @@ export async function partners(db: D1Database, actor: Actor, input: unknown, now
   }))
   if (demo && !list.length)
     list.push({ id: 'harbor', name: 'Harbor Packaging', role: 'owner', pending: false })
+  if (demo && orgId === sampleShop && !list.some((o) => o.id === sampleShop))
+    list.push({ id: sampleShop, name: 'Northstar Supply', role: 'owner', pending: false })
   const destinations = new Map<string, string>()
   if (!demo) {
     const rows = await db
@@ -50,6 +53,7 @@ export async function partners(db: D1Database, actor: Actor, input: unknown, now
   const s = structuredClone(current.data)
   if (demo && !s.organizations.length)
     s.organizations.push(newOrg('Harbor Packaging', true, now, true))
+  if (demo && chosen === sampleShop) sampleMarket(s, now)
   let o = s.organizations.find((v) => v.id === chosen)
   let m: Member | undefined
   let acting = actor
@@ -80,7 +84,7 @@ export async function partners(db: D1Database, actor: Actor, input: unknown, now
   }
   if (cmd) {
     check(o, 'Select an organization.')
-    const invalidate = creating ? undefined : change(s, o, m, cmd, acting, now)
+    const invalidate = creating ? undefined : change(s, o, m, cmd, acting, now, mode)
     if (creating) check(JSON.stringify(s).length < 600000, 'Pilot storage limit reached.')
     await commit(db, space, current.version, current.data, s, {
       type: 'partners',
@@ -97,7 +101,7 @@ export async function partners(db: D1Database, actor: Actor, input: unknown, now
     list,
     version: current.version + (cmd ? 1 : 0),
     ownerVersion: local.version + (cmd && space === home ? 1 : 0),
-    view: o ? project(s, o, m, now) : null,
+    view: o ? project(s, o, m, now, demo) : null,
     actors:
       demo && o
         ? o.members

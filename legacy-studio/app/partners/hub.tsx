@@ -7,6 +7,11 @@ import type { Mode } from '@/domain/studio'
 import { date } from '../shared'
 import { Form, Members, Licenses, Reviews, Tickets, History, type View } from './forms'
 const notes: Record<Action['type'], string> = {
+  publishListing: 'Listing added.',
+  hideListing: 'Listing removed.',
+  order: 'Request saved.',
+  cancelOrder: 'Request cancelled.',
+  resolveOrder: 'Request reviewed.',
   create: 'Organization created.',
   invite: 'Invitation saved. No email was sent.',
   join: 'Membership accepted.',
@@ -341,6 +346,25 @@ export default function Hub() {
                 </div>
                 {owner && <Counts v={v} />}
               </div>
+              {!v.pending && (
+                <div className="actions">
+                  <a
+                    className="link"
+                    href={
+                      '/marketplace?mode=' +
+                      mode +
+                      '&org=' +
+                      v.id +
+                      (demo ? '&as=' + (options.as || 'owner') : '')
+                    }
+                  >
+                    {owner ? 'Manage marketplace' : 'Marketplace'}
+                  </a>
+                  {owner && v.market.orders.some((x) => x.status === 'Requested') && (
+                    <span className="p-state p-pending">Access requests pending</span>
+                  )}
+                </div>
+              )}
               {(owner || v.usage) && (
                 <div className="line">
                   {v.usage && (
@@ -349,7 +373,7 @@ export default function Hub() {
                       {v.usage.until && ' · through ' + date(v.usage.until)}
                     </small>
                   )}
-                  {owner && (
+                  {owner && (v.id !== 'market-sample' || v.usage || v.market.orders.length > 0) && (
                     <a className="link" href={'/revenue?mode=' + mode + '&org=' + v.id}>
                       Revenue & billing
                     </a>
