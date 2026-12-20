@@ -316,3 +316,77 @@
     grid-row: auto;
   }
 }
+
+/* The print surface is scoped to the report inside the existing modal. */
+.partner .p-tabs {
+  flex-wrap:wrap;
+}
+.pilot-layout {
+  display:grid;
+  grid-template-columns:minmax(0, 0.8fr) minmax(0, 1.4fr);
+  align-items:start;
+  gap:clamp(1rem, 3vw, 2rem);
+}
+.pilot-layout > * { min-width:0; overflow-wrap:anywhere }
+.pilot-layout .check { align-items:flex-start }
+.pilot-layout .check input { flex-shrink:0; margin-top:.2rem }
+.pilot-layout .btn { justify-content:center }
+.pilot-term {display:block;margin-top:.25rem}
+.pilot-sheet {
+  background:#f7f8fa;
+  color:#12263d;
+  border-radius:16px;
+  padding:clamp(1.15rem, 3vw, 2.6rem);
+  border-top:4px solid #d6ae6b;
+  box-shadow:0 12px 34px #0002;
+  font:1rem/1.5 DM, Arial, sans-serif;
+}
+.pilot-brand,.pilot-pair {
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:.3rem .85rem;
+}
+.pilot-brand { color:#77511a; margin-bottom:1.6rem }
+.pilot-brand strong { font:1.7rem var(--serif); letter-spacing:-.04em }
+.pilot-brand span {font-size:.92rem;font-weight:600}
+.pilot-sheet h2,.pilot-sheet h3 {color:#12263d; letter-spacing:-.025em;line-height:1.15}
+.pilot-sheet h2 {font:clamp(1.75rem,3vw,2.55rem)/1.1 var(--serif)}
+.pilot-sheet h3 {font:1.32rem/1.2 var(--serif); margin:0 0 .55rem}
+.pilot-sheet p {color:#465d72;margin:.5rem 0 0;max-width:68ch;line-height:1.47}
+.pilot-sheet section {margin-top:1.55rem;break-inside:avoid}
+.pilot-stats {
+  display:grid;
+  grid-template-columns:repeat(4,1fr);
+  gap:1rem .5rem;
+  margin:1.45rem 0;
+  padding:1rem 0;
+  border-block:1px solid #c3cdd6;
+  font-size:.92rem;
+}
+.pilot-stats strong {display:block;font:2rem var(--serif);color:#193f51}
+.pilot-pair {border-bottom:1px solid #d9e0e7;padding:.4rem 0}
+.pilot-pair b {white-space:nowrap}
+.pilot-sheet ul {padding:0;list-style:none;margin:.45rem 0 0}
+.pilot-sheet li {padding:.25rem 0 .25rem 1.55rem;position:relative}
+.pilot-sheet li::before {content:'';position:absolute;left:0;top:.58rem;width:.7rem;height:.7rem;border:1.5px solid #927035;border-radius:2px}
+.pilot-sheet .pilot-caption {border-top:1px solid #bfa77d;padding-top:.95rem;margin-top:1.15rem;font-size:.92rem}
+@media(max-width:900px) {
+  .pilot-layout {grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:550px) {
+  .pilot-stats {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .partner .p-tabs {gap:.25rem .9rem;justify-content:flex-start}
+  .partner .p-tabs button {padding:.6rem 0}
+  .pilot-layout .btn {width:100%}
+}
+@media print {
+  .pilot-sheet {border:0;padding:0;box-shadow:none;font:11pt/1.35 Arial,sans-serif}
+  .pilot-sheet section,.pilot-brand {margin-block:.7rem}
+  .pilot-sheet .pilot-caption,.pilot-sheet p,.pilot-sheet li {font-size:10.5pt}
+  .pilot-stats {grid-template-columns:repeat(4,1fr);margin:.75rem 0;padding:.65rem 0}
+  .pilot-sheet h2 {font-size:22pt}
+  .pilot-sheet h3 {font-size:15pt}
+  dialog .noPrint {display:none!important}
+}

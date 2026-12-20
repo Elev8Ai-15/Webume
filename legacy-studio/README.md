@@ -1,8 +1,9 @@
 # Webume | Legacy Intelligence
 
-Private pilot studio for preserving the expertise behind a career. Read docs/PLAN.md for the design, docs/OPERATIONS.md for the architecture and integration/webume/README.md for the optional source-side export route. This standalone v7 app has its own dependency lock, build and test commands. Run them inside the legacy-studio directory. The original Webume application remains at the repository root.
+Private pilot studio for preserving the expertise behind a career. Read docs/PLAN.md for the design, docs/OPERATIONS.md for the architecture and integration/webume/README.md for the optional source-side export route. This standalone v8 app has its own dependency lock, build and test commands. Run them inside the legacy-studio directory. The original Webume application remains at the repository root.
 
 ## Try it
+- In Sample, choose Revenue and run the sample pilot or select Coastline Cartons. Choose **Prepare a private pilot report** to preview the reader’s results, share the snapshot and try a follow-up request. See [Private pilot reports](docs/PILOT-REPORTS.md).
 - Open Marketplace in Sample, choose a reviewed case and simulate a Pilot checkout. Compare a closed incident and switch to the sample reviewer for a buyer reply. See docs/MARKETPLACE.md for publishing, access and test boundaries.
 - Open Revenue in Sample and choose Run sample pilot for the fictional package, payment, royalty and refund flow. See docs/REVENUE.md for the test-only Stripe configuration and limits.
 - Open Organizations in Sample, then follow the role prompts through independent review, license activation and a locked ticket comparison. See docs/PARTNERS.md for the complete rehearsal and operating limits.

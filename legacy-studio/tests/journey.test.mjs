@@ -753,6 +753,81 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   has('Confirmed')
   await click('Export results')
   assert.match(await read('Webume-ticket-summary.csv'), /HP-401/)
+  await click('Pilot reports')
+  has('Closed incident review')
+  has('No comparable pairs yet')
+  assert.equal(
+    field('Report recipient').selectedOptions[0].textContent.includes('lee@example.org'),
+    true,
+  )
+  assert(!one('.pilot-sheet').textContent.includes('HP-401'))
+  await check()
+  await click('Share pilot report')
+  has('Waiting for the reader to acknowledge.')
+  await mount('/partners?mode=sample&org=harbor&tab=reports')
+  await click('Open pilot report')
+  has('Private pilot report')
+  assert(one('body > dialog[open] .pilot-sheet'), 'Only the top-level report should print')
+  const firstPrint = prints
+  await click('Print or save PDF')
+  assert.equal(prints, firstPrint + 1)
+  await click('Save offline report')
+  const file = 'Webume-sample-report.html'
+  const portable = await read(file)
+  assert.match(portable, /Fictional sample/)
+  assert.match(portable, /Handoff checklist/)
+  assert.match(portable, /1 of 1/)
+  assert.doesNotMatch(
+    portable,
+    /HP-401|lee@|nia@|SAMPLE-019|Harbor Packaging|@example|<script|<form|data-|A-19|\$25|<button|<input|<a /i,
+  )
+  await close()
+  await click('Switch to reader')
+  await click('Open pilot report')
+  await check()
+  await click('Acknowledge report')
+  has('Follow-up requested')
+  assert(!btn('Withdraw report'))
+  await click('Switch to owner')
+  await click('Pilot reports')
+  has('Follow-up requested')
+  await mount('/marketplace?mode=sample&org=harbor&as=reader')
+  const reportLink = one('a[href="/partners?mode=sample&org=harbor&tab=reports&as=reader"]')
+  assert(reportLink)
+  await mount(reportLink.getAttribute('href'))
+  assert(!btn('Withdraw report'))
+  await click('Open pilot report')
+  assert(one('body > dialog[open] .pilot-sheet'))
+  const savedPilot = await get()
+  const team = savedPilot.organizations.find((o) => o.id === 'harbor')
+  const report = team.members.find((m) => m.id === 'reader').report
+  const version = (await (await request('/api/studio?mode=sample')).json()).version
+  const removed = await request('/api/partners', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Webume-Action': 'partners',
+    },
+    body: JSON.stringify({
+      mode: 'sample',
+      orgId: 'harbor',
+      version,
+      cmd: { type: 'withdrawReport', id: report.id },
+    }),
+  })
+  assert.equal(removed.status, 200)
+  files.delete(file)
+  await click('Save offline report')
+  has('Could not verify this report')
+  assert(!files.has(file))
+  await close()
+  await mount('/partners?mode=sample&org=harbor&tab=reports')
+  assert(!btn('Open pilot report'))
+  await check()
+  await click('Share pilot report')
+  await click('Withdraw report')
+  await click('Confirm withdrawal')
+  assert(!btn('Open pilot report'))
   await click('Activity')
   await click('Export activity')
   assert.match(await read('Webume-organization-activity.csv'), /SAMPLE-019/)
@@ -804,6 +879,11 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   await mount('/revenue?mode=sample')
   await click('Run sample pilot')
   has('3 funded matches')
+  assert(one('a[href="/partners?mode=sample&org=demo-coast&tab=reports"]'))
+  await mount('/partners?mode=sample&org=demo-coast&tab=reports')
+  has('2 of 3')
+  has('0 of 3')
+  await mount('/revenue?mode=sample&org=demo-coast')
   has('$450')
   has('$50')
   assert.equal(field('Billing organization').value, 'demo-coast')

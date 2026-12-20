@@ -375,6 +375,9 @@ export default function Dashboard() {
                 {section === 'Overview' ? (
                   <>
                     <Summary r={r} tab={tab} />
+                    <a className="link" href={desk + '&tab=reports'}>
+                      Prepare a private pilot report
+                    </a>
                     <Offers report={r} save={save} demo={demo} provider={snap.provider} />
                   </>
                 ) : section === 'Invoices' ? (

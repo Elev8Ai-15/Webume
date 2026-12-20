@@ -341,6 +341,18 @@ export default function Storefront() {
                 </a>
               )}
             </div>
+            {(owner || v.report) && (
+              <a
+                className="link"
+                href={
+                  desk +
+                  '&tab=reports' +
+                  (demo && selection.as ? '&as=' + encodeURIComponent(selection.as) : '')
+                }
+              >
+                {owner ? 'Pilot reports' : 'View your pilot report'}
+              </a>
+            )}
             {note && (
               <div className="m-notice" role="status">
                 {note}

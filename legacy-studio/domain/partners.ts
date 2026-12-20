@@ -1,3 +1,4 @@
+import { pilotActions, pilotView, reportChange, type PilotReport } from './pilot.ts'
 import { activeBill, permitted, royalty, left, stage, type Account } from './billing.ts'
 import { marketActions, marketChange, marketView, type Listing, type Order } from './market.ts'
 import { z } from 'zod'
@@ -12,6 +13,7 @@ const minutes = z.number().finite().min(0).max(10000)
 const confirm = z.literal(true)
 export const action = z.discriminatedUnion('type', [
   ...marketActions,
+  ...pilotActions,
   z.object({ type: z.literal('create'), name: field(90, 2) }).strict(),
   z.object({ type: z.literal('pause'), paused: z.boolean() }).strict(),
   z
@@ -75,6 +77,7 @@ export const requestSchema = z
   })
   .strict()
 export type Member = {
+  report?: PilotReport
   id: string
   email: string
   role: 'reviewer' | 'reader'
@@ -228,6 +231,11 @@ export function change(
     return g
   }
   switch (a.type) {
+    case 'shareReport':
+    case 'withdrawReport':
+    case 'receiveReport':
+      log(reportChange(o, m, a, now))
+      break
     case 'publishListing':
     case 'hideListing':
     case 'order':
@@ -278,6 +286,7 @@ export function change(
       check(v, 'Choose a current member.')
       if (a.type === 'remove') {
         v.removed = now
+        delete v.report
         log('Removed ' + v.email)
       } else {
         check(v.joined && v.role === 'reviewer', 'Choose a reviewer who has joined.')
@@ -477,6 +486,7 @@ export function change(
     }
   }
   if (
+    a.type === 'withdrawReport' ||
     a.type === 'hideListing' ||
     a.type === 'revoke' ||
     a.type === 'remove' ||
@@ -609,6 +619,7 @@ export function project(
       : undefined
   return {
     usage,
+    ...pilotView(o, m, now),
     market: marketView(s, o, m, now, inspect),
     id: o.id,
     name: o.name,

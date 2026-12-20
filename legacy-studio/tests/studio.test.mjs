@@ -1229,3 +1229,143 @@ test('Every write path enforces the same transport rules and byte limits without
     })
   }
 })
+
+import { summarize } from '../domain/pilot.ts'
+
+test('Pilot report separates ungraded, unsupported and declined results and times only confirmed pairs', () => {
+  const run = (minutes, after, usual, accept) => ({
+    minutes,
+    reader: 'one',
+    grant: 'approved',
+    score: { minutes: after, usual, accept },
+  })
+  const runs = [
+    run(10, 6, true, true),
+    run(20, 25, true, true),
+    run(40, 2, true, true),
+    run(99, 1, false, true),
+    run(30, 9, true, false),
+    { reader: 'one' },
+    { reader: 'one', grant: 'approved' },
+    { reader: 'two' },
+  ]
+  assert.deepEqual(summarize(runs, 'one'), {
+    total: 7,
+    unmatched: 1,
+    ungraded: 1,
+    graded: 5,
+    usual: 4,
+    confirmed: 4,
+    paired: 3,
+    before: 20,
+    after: 6,
+    difference: 4,
+  })
+  assert.deepEqual(summarize(runs, 'two'), {
+    total: 1,
+    unmatched: 1,
+    ungraded: 0,
+    graded: 0,
+    usual: 0,
+    confirmed: 0,
+    paired: 0,
+    before: null,
+    after: null,
+    difference: null,
+  })
+  assert.equal(summarize([run(0, 4, true, true), run(6, 6, true, true)], 'one').difference, -2)
+})
+
+const sharePilot = (reader) => ({ type: 'shareReport', reader, confirm: true })
+const receipt = (id) => ({ type: 'receiveReport', id, followUp: true })
+const recipientId = async (owner) => (await owner()).view.recipients[0].id
+
+test('One reader receives a frozen report. Other readers, reviewers and stale tabs cannot act for them', async (t) => {
+  const { issue, owner, act, state } = await team(t)
+  await issue(4)
+  const second = { userId: 'r-two', email: 'separate@example.org' }
+  await owner({ type: 'invite', email: second.email, role: 'reader' })
+  await act(second, join)
+  const target = (await owner()).view.recipients.find((m) => m.email === reader.email).id
+  const send = sharePilot(target)
+  await assert.rejects(owner(send), /Finish a review/)
+  const run = (await act(reader, testCmd)).view.runs[0]
+  await act(reader, { type: 'answer', id: run.id, answer: 'Lot problem', minutes: 8 })
+  await assert.rejects(owner(send), /Finish a review/)
+  await act(other, { type: 'grade', ...verdict, id: run.id, usual: true })
+  await act(second, { ...testCmd, ticket: 'Other 1', model: 'Different' })
+  await assert.rejects(act(reader, send))
+  await assert.rejects(act(other, send))
+  await assert.rejects(owner({ ...send, confirm: false }))
+  await assert.rejects(owner({ ...send, summary: { confirmed: 90 } }))
+  const initial = await state()
+  await owner(send)
+  await assert.rejects(owner(send), /Withdraw/)
+  const { report, recipients } = (await act(reader)).view
+  assert.equal(recipients, undefined)
+  assert.equal(report.summary.total, 1)
+  assert.equal(report.summary.difference, 5)
+  for (const excluded of [
+    reader.email,
+    other.email,
+    verdict.note,
+    testCmd.ticket,
+    testCmd.query,
+    run.id,
+    'Lot problem',
+    target,
+  ])
+    assert(!JSON.stringify(report).includes(excluded))
+  for (const account of [other, second]) {
+    const view = (await act(account)).view
+    assert(!view.report && !view.recipients)
+    assert(!JSON.stringify(view).includes(report.id))
+    await assert.rejects(act(account, receipt(report.id)))
+  }
+  await assert.rejects(owner(receipt(report.id)))
+  await assert.rejects(act(reader, { type: 'withdrawReport', id: report.id }))
+  await assert.rejects(act(reader, receipt(report.id), { version: initial.version }), Conflict)
+  await act(reader, receipt(report.id))
+  await assert.rejects(act(reader, receipt(report.id)))
+  assert.deepEqual((await state()).data.credits, initial.data.credits)
+  await act(reader, { ...testCmd, ticket: 'Another 1', model: 'Different' })
+  const recipient = (await owner()).view.recipients.find((m) => m.id === target)
+  assert.equal(recipient.preview.total, 2)
+  assert.equal(recipient.report.summary.total, 1)
+  assert.equal(recipient.report.receipt.followUp, true)
+  await owner({ type: 'withdrawReport', id: report.id })
+  assert(!(await act(reader)).view.report)
+  await owner(send)
+  const next = (await act(reader)).view.report
+  assert.notEqual(next.id, report.id)
+  assert(!next.receipt)
+  await assert.rejects(act(reader, receipt(report.id)))
+  await assert.rejects(owner({ type: 'withdrawReport', id: report.id }))
+})
+
+test('No-match reports expire in 30 days and withdrawals, pauses and removal block reader access', async (t) => {
+  const { issue, owner, act, later } = await team(t)
+  await issue()
+  const target = await recipientId(owner)
+  await act(reader, { ...testCmd, model: 'Different' })
+  await owner(sharePilot(target))
+  const report = (await act(reader)).view.report
+  assert.equal(report.summary.unmatched, 1)
+  assert.equal(report.summary.graded, 0)
+  await owner({ type: 'pause', paused: true })
+  assert(!(await act(reader)).view.report)
+  await assert.rejects(act(reader, receipt(report.id)))
+  await owner({ type: 'withdrawReport', id: report.id })
+  await assert.rejects(owner(sharePilot(target)))
+  await owner({ type: 'pause', paused: false })
+  await owner(sharePilot(target))
+  const current = (await act(reader)).view.report
+  later(30)
+  assert(!(await act(reader)).view.report)
+  assert((await owner()).view.recipients[0].expired)
+  await assert.rejects(act(reader, receipt(current.id)))
+  await owner(sharePilot(target))
+  await owner({ type: 'remove', id: target })
+  await assert.rejects(act(reader))
+  assert.equal((await owner()).view.recipients.length, 0)
+})

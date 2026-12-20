@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Building2, RefreshCw, UsersRound, Plus, ShieldCheck, PlayCircle } from 'lucide-react'
 import type { Action } from '@/domain/partners'
 import type { Snapshot } from '@/domain/partner-store'
-import type { Mode } from '@/domain/studio'
+import { readDesk, type Options } from './client'
+import { Reports, ReaderReport } from './report'
 import { date } from '../shared'
 import { Form, Members, Licenses, Reviews, Tickets, History, type View } from './forms'
 const notes: Record<Action['type'], string> = {
@@ -25,8 +26,10 @@ const notes: Record<Action['type'], string> = {
   grade: 'Outcome recorded.',
   revoke: 'Access revoked.',
   pause: 'Access settings updated.',
+  shareReport: 'Pilot report shared privately. No email was sent.',
+  withdrawReport: 'Report withdrawn. Saved files cannot be recalled.',
+  receiveReport: 'Report acknowledged.',
 }
-type Options = { mode: Mode; orgId?: string; as?: string }
 function suggest(v: View) {
   if (v.paused)
     return { text: 'The organization is paused. The owner can restore access.', role: 'owner' }
@@ -42,6 +45,11 @@ function suggest(v: View) {
     }
   }
   if (v.role === 'reader') {
+    if (v.report)
+      return {
+        text: 'Open your pilot report to review the results and acknowledge receipt.',
+        role: 'owner',
+      }
     if (v.runs.some((r) => r.hint))
       return { text: 'Use the clue to make your second assessment, then lock your answer.' }
     if (v.runs.some((r) => r.status === 'Awaiting grade'))
@@ -59,9 +67,18 @@ function suggest(v: View) {
     return {
       text: 'The evidence was approved. Choose a duration and use limit to activate a license.',
     }
+  const recipient = v.recipients?.find((x) => x.report && !x.expired)
+  if (recipient)
+    return recipient.report?.receipt
+      ? { text: 'Your reader acknowledged the report. Open Pilot reports to check their response.' }
+      : {
+          text: 'Your pilot report is ready. Switch to the selected reader to view it.',
+          role: 'reader',
+          recipient: recipient.id,
+        }
   if (v.runs.some((r) => r.status === 'Confirmed'))
     return {
-      text: 'A confirmed comparison added $25 in simulated credit. Open Tickets to compare both answers.',
+      text: 'A confirmed comparison added $25 in simulated credit. Compare both answers in Tickets or prepare a private summary in Pilot reports.',
     }
   if (
     v.grants.some((g) => g.status === 'Active') ||
@@ -97,6 +114,7 @@ export default function Hub() {
     [success, notify] = useState(''),
     [tab, select] = useState('Licenses'),
     [creating, create] = useState(false)
+  const [recipient, pickRecipient] = useState('')
   const [pendingId, pending] = useState<string>()
   const [preferred, prefer] = useState(''),
     seq = useRef(0)
@@ -107,16 +125,7 @@ export default function Hub() {
     warn('')
     notify('')
     try {
-      let res = await fetch('/api/partners', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Webume-Action': 'partners' },
-        body: JSON.stringify({ ...opts, cmd, version }),
-      })
-      if (process.env.NODE_ENV === 'development' && res.status === 401 && opts.mode === 'sample') {
-        const { preview } = await import('./preview')
-        res = preview({ ...opts, cmd, version })
-      }
-      const data = (await res.json()) as Snapshot & { message: string }
+      const { res, data } = await readDesk(opts, cmd, version)
       if (n !== seq.current) return
       if (!res.ok) {
         if (
@@ -139,7 +148,15 @@ export default function Hub() {
           window.scrollTo(0, 0)
       }
       if (!cmd || cmd.type === 'create') {
-        select(cmd?.type === 'create' && opts.mode === 'personal' ? 'Members' : 'Licenses')
+        const reports = !cmd && new URL(location.href).searchParams.get('tab') === 'reports'
+        select(
+          reports
+            ? 'Pilot reports'
+            : cmd?.type === 'create' && opts.mode === 'personal'
+              ? 'Members'
+              : 'Licenses',
+        )
+        pickRecipient('')
         create(false)
       }
     } catch {
@@ -156,7 +173,8 @@ export default function Hub() {
       if (disposed) return
       prefer(url.searchParams.get('case') || (mode === 'sample' ? 'c0' : ''))
       choose({ mode })
-      void refresh({ mode, orgId: url.searchParams.get('org') || undefined })
+      const as = mode === 'sample' ? url.searchParams.get('as') || undefined : undefined
+      void refresh({ mode, orgId: url.searchParams.get('org') || undefined, as })
     })
     const sync = (e: PageTransitionEvent) => {
       if (e.persisted) location.reload()
@@ -184,7 +202,10 @@ export default function Hub() {
   const go = (as?: string) => void refresh({ mode, orgId: v?.id, as: as || undefined })
   const home = '/?mode=' + mode
   const tip = demo && v ? suggest(v) : undefined
-  const next = tip?.role === 'owner' ? '' : snapshot?.actors.find((m) => m.role === tip?.role)?.id
+  const next =
+    tip?.role === 'owner'
+      ? ''
+      : (tip?.recipient ?? snapshot?.actors.find((m) => m.role === tip?.role)?.id)
   return (
     <div className="partner">
       <header>
@@ -396,7 +417,7 @@ export default function Hub() {
               {owner ? (
                 <>
                   <div className="p-tabs" role="group" aria-label="Organization sections">
-                    {['Licenses', 'Members', 'Tickets', 'Activity'].map((s) => (
+                    {['Licenses', 'Members', 'Tickets', 'Pilot reports', 'Activity'].map((s) => (
                       <button
                         key={s}
                         aria-pressed={s === tab}
@@ -421,6 +442,15 @@ export default function Hub() {
                     <Members view={v} save={save} demo={demo} />
                   ) : tab === 'Tickets' ? (
                     <Tickets view={v} save={save} demo={demo} />
+                  ) : tab === 'Pilot reports' ? (
+                    <Reports
+                      view={v}
+                      save={save}
+                      demo={demo}
+                      options={options}
+                      selected={recipient}
+                      choose={pickRecipient}
+                    />
                   ) : (
                     <History view={v} save={save} demo={demo} />
                   )}
@@ -444,7 +474,10 @@ export default function Hub() {
                     />
                   </section>
                 ) : v.role === 'reader' ? (
-                  <Tickets view={v} save={save} demo={demo} />
+                  <>
+                    <ReaderReport view={v} save={save} demo={demo} options={options} />
+                    <Tickets view={v} save={save} demo={demo} />
+                  </>
                 ) : (
                   <>
                     <small>
