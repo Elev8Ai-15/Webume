@@ -151,7 +151,7 @@ export default function Hub() {
       if (disposed) return
       prefer(url.searchParams.get('case') || (mode === 'sample' ? 'c0' : ''))
       choose({ mode })
-      void refresh({ mode })
+      void refresh({ mode, orgId: url.searchParams.get('org') || undefined })
     })
     const sync = (e: PageTransitionEvent) => {
       if (e.persisted) location.reload()
@@ -341,6 +341,21 @@ export default function Hub() {
                 </div>
                 {owner && <Counts v={v} />}
               </div>
+              {(owner || v.usage) && (
+                <div className="line">
+                  {v.usage && (
+                    <small>
+                      {v.usage.state} · {v.usage.remaining} of {v.usage.uses} package uses left{' '}
+                      {v.usage.until && ' · through ' + date(v.usage.until)}
+                    </small>
+                  )}
+                  {owner && (
+                    <a className="link" href={'/revenue?mode=' + mode + '&org=' + v.id}>
+                      Revenue & billing
+                    </a>
+                  )}
+                </div>
+              )}
               {v.paused && (
                 <div className="notice line">
                   Member access is paused.

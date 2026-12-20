@@ -9,6 +9,7 @@ import {
   Coins,
   Menu,
   AudioLines,
+  ChartNoAxesCombined,
   Building2,
   Feather,
   Download,
@@ -351,6 +352,14 @@ export default function Home() {
                     <small>Manage reviewers, licenses and past tickets.</small>
                   </span>
                   <span>Open desk</span>
+                </a>
+                <a href={'/revenue?mode=' + mode} className="story-banner">
+                  <ChartNoAxesCombined size={22} aria-hidden="true" />
+                  <span>
+                    <b>Revenue</b>
+                    <small>Packages, payments and royalties.</small>
+                  </span>
+                  <span>Open revenue</span>
                 </a>
               </div>
               <div className="split overview">

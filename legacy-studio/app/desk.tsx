@@ -392,6 +392,9 @@ export function Royalties({ u }: { u: Tools }) {
           <Coins className="gold" />
           <h1>{currency(total(x))}</h1>
           <b>Simulated credits</b>
+          <a className="link" href={'/revenue?mode=' + u.mode}>
+            Revenue &amp; billing
+          </a>
           <p>
             Each confirmed use models a $25 credit. These figures are for testing. No money is owed
             or transferred.

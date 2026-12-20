@@ -49,6 +49,32 @@ test('compiled Worker enforces the request boundary and persists a sample throug
   assert.equal(initial.status, 200)
   assert.equal(initial.headers.get('cache-control'), 'private, no-store')
   assert.deepEqual((await initial.json()).list, [])
+  const finance = async (args, user = identity, extra = {}) =>
+    mf.dispatchFetch('http://localhost/api/revenue', {
+      method: 'POST',
+      headers: {
+        ...user,
+        'Content-Type': 'application/json',
+        'X-Webume-Action': 'revenue',
+        ...extra,
+      },
+      body: JSON.stringify(args),
+    })
+  assert.equal((await finance(mode, {})).status, 401)
+  assert.equal(
+    (await finance(mode, identity, { origin: 'https://outside.example.org' })).status,
+    403,
+  )
+  assert.equal((await finance(mode, identity, { 'X-Webume-Action': 'studio' })).status, 403)
+  assert.equal((await finance({ ...mode, as: 'owner' })).status, 400)
+  assert.equal((await finance({ ...mode, version: 0, cmd: { type: 'practice' } })).status, 400)
+  assert.equal(
+    (await finance({ ...mode, version: 88, cmd: { type: 'invoice', plan: 'pilot' } })).status,
+    409,
+  )
+  const ledger = await finance(mode)
+  assert.equal(ledger.headers.get('cache-control'), 'private, no-store')
+  assert.equal((await ledger.json()).provider.checkout, false)
   const read = async () => mf.dispatchFetch(url, { headers: identity })
   assert.equal((await mf.dispatchFetch(url)).status, 401)
   const first = await read()

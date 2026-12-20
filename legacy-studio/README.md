@@ -1,8 +1,9 @@
 # Webume | Legacy Intelligence
 
-Private pilot studio for preserving the expertise behind a career. Read docs/PLAN.md for the design, docs/OPERATIONS.md for the architecture and integration/webume/README.md for the optional source-side export route. This standalone v5 app has its own dependency lock, build and test commands. Run them inside the legacy-studio directory. The original Webume application remains at the repository root.
+Private pilot studio for preserving the expertise behind a career. Read docs/PLAN.md for the design, docs/OPERATIONS.md for the architecture and integration/webume/README.md for the optional source-side export route. This standalone v6 app has its own dependency lock, build and test commands. Run them inside the legacy-studio directory. The original Webume application remains at the repository root.
 
 ## Try it
+- Open Revenue in Sample and choose Run sample pilot for the fictional package, payment, royalty and refund flow. See docs/REVENUE.md for the test-only Stripe configuration and limits.
 - Open Organizations in Sample, then follow the role prompts through independent review, license activation and a locked ticket comparison. See docs/PARTNERS.md for the complete rehearsal and operating limits.
 - Open Career stories in the overview, or follow the link after saving an interview. The private editor lets the author decide which stories appear in the employer view. See docs/CAREER-STORIES.md for the workflow and privacy checks.
 - Start in Sample. In Review desk select Test a match, then Fill a sample ticket and Lock and compare. Compare the returned clue with the fictional ground truth. Enter a rationale and minutes, select the correct-and-material option and record the outcome. The ledger adds one $25 test entry.
@@ -27,7 +28,7 @@ npm run dev
 
 Open the loopback address printed by the last command. The optional development sign-in path is /signin-with-chatgpt?return_to=/ on that local address. The portable starter can simulate one test user there. A development session without an identity uses temporary tab storage for interaction testing. It cannot issue invitations. Hosted requests require platform identity. Never expose development mode or trust identity headers on an open origin.
 
-This distribution excludes the hosted project identifier, runtime data and deployment credentials. No keys are needed for guided questions, D1 emulation, matching or simulations. The optional external question requires server-side ANTHROPIC_API_KEY and INTERVIEW_MODEL. See docs/OPERATIONS.md. No billing gateway is connected.
+This distribution excludes the hosted project identifier, runtime data and deployment credentials. No keys are needed for guided questions, D1 emulation, matching or simulations. The optional external question requires server-side ANTHROPIC_API_KEY and INTERVIEW_MODEL. See docs/OPERATIONS.md. No live billing gateway is connected. Stripe test mode requires server configuration.
 
 ## Project layout
 - app contains the responsive studio, profile, vault, interview, review desk, ledger and same-origin API.

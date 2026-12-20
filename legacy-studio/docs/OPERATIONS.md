@@ -1,5 +1,8 @@
 # Implementation and release notes
 
+## Test billing
+See docs/REVENUE.md for account scope, the optional Stripe sandbox, reconciliation and the simulated royalty workflow. Billing is stored under the organization record and shares the existing revision check and database transaction. No additional migration is needed.
+
 ## Organization workflow
 See docs/PARTNERS.md for organization accounts, named membership, reviewer checks, license controls, historical ticket comparisons and access tests. The original individual command guide below describes the separate studio workflow.
 

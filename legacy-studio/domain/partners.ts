@@ -1,3 +1,4 @@
+import { activeBill, permitted, royalty, left, stage, type Account } from './billing.ts'
 import { z } from 'zod'
 import { check, findMatch, type Studio, type Ticket, type Case } from './studio.ts'
 import type { Actor } from './store.ts'
@@ -99,11 +100,13 @@ type Trial = {
   minutes: number
   at: number
   grant?: string
+  bill?: string
   reason: string
   response?: { answer: string; minutes: number; at: number }
   score?: Ticket['score']
 }
 export type Organization = {
+  billing?: Account
   id: string
   name: string
   paused: boolean
@@ -352,6 +355,7 @@ export function change(
         ticketKey(a.ticket) && !o.runs.some((r) => ticketKey(r.ticket) === ticketKey(a.ticket)),
         'Use a new ticket reference.',
       )
+      const bill = activeBill(o, now)
       const pool = o.grants.filter(
         (g) =>
           inspect(s, o, g, now) === 'Active' &&
@@ -375,6 +379,7 @@ export function change(
         minutes: a.minutes,
         reason: hit.reason,
         grant: g?.id,
+        bill: g ? bill?.id : undefined,
       })
       log((g ? 'Disclosed one clue' : 'No supported match') + ' · ' + a.ticket)
       break
@@ -385,7 +390,8 @@ export function change(
       check(r?.grant && !r.score, 'This ticket is closed or unavailable.')
       const g = getGrant(r.grant)
       check(
-        inspect(s, o, g, now, true) === 'Active' &&
+        permitted(o, r.bill) &&
+          inspect(s, o, g, now, true) === 'Active' &&
           o.members.some((v) => v.id === r.reader && !v.removed && v.joined),
         'Ticket access ended.',
       )
@@ -431,7 +437,7 @@ export function change(
           reason: r.reason,
           score: r.score,
         })
-        if (a.accept) s.credits.unshift({ id: r.id, source: g.source, at: now, cents: 2500 })
+        if (a.accept) s.credits.unshift({ id: r.id, source: g.source, at: now, cents: royalty })
         log(
           (a.accept ? 'Confirmed · $25 simulated credit' : 'Declined · no credit') +
             ' · ' +
@@ -494,6 +500,7 @@ export function project(s: Studio, o: Organization, m: Member | undefined, now: 
     const g = o.grants.find((g) => g.id === r.grant)
     const open =
       !!g &&
+      permitted(o, r.bill) &&
       inspect(s, o, g, now, true) === 'Active' &&
       !!o.members.find((x) => x.id === r.reader && !x.removed)
     const reader = ready && r.reader === m?.id
@@ -551,7 +558,13 @@ export function project(s: Studio, o: Organization, m: Member | undefined, now: 
             .map((v) => ({ id: v.id, email: v.email })),
         }))
     : []
+  const plan = o.billing?.bills.find((b) => !b.voided)
+  const usage =
+    plan && (owner || ready)
+      ? { uses: plan.uses, remaining: left(o, plan), until: plan.until, state: stage(plan, o, now) }
+      : undefined
   return {
+    usage,
     id: o.id,
     name: o.name,
     role: m?.role ?? ('owner' as const),

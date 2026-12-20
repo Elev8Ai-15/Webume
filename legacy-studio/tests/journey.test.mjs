@@ -93,6 +93,7 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   const { createRoot } = await import('react-dom/client')
   const Home = (await import('../app/page.tsx')).default
   const Room = (await import('../app/interview/room.tsx')).default
+  const Dashboard = (await import('../app/revenue/dashboard.tsx')).default
   const Hub = (await import('../app/partners/hub.tsx')).default
   const Stories = (await import('../app/stories/studio.tsx')).default
   const all = (s, root = document) => [...root.querySelectorAll(s)]
@@ -117,13 +118,15 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
     root = createRoot(one('#root'))
     root.render(
       React.createElement(
-        path.startsWith('/partners')
-          ? Hub
-          : path.startsWith('/interview')
-            ? Room
-            : path.startsWith('/stories')
-              ? Stories
-              : Home,
+        path.startsWith('/revenue')
+          ? Dashboard
+          : path.startsWith('/partners')
+            ? Hub
+            : path.startsWith('/interview')
+              ? Room
+              : path.startsWith('/stories')
+                ? Stories
+                : Home,
       ),
     )
     await settle()
@@ -790,6 +793,52 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   await settle()
   assert.equal(text(one('.p-title h2')), 'Harbor West')
   assert.equal((await get('personal')).organizations.length, 2)
+  await mount('/revenue?mode=sample')
+  await click('Run sample pilot')
+  has('3 funded matches')
+  has('$450')
+  has('$50')
+  assert.equal(field('Billing organization').value, 'demo-coast')
+  await click('Royalties')
+  await click('Simulate distribution')
+  await click('Confirm test distribution')
+  has('Distributed')
+  await click('Export royalties')
+  const royaltyExport = await read('Webume-test-royalties.csv')
+  assert.match(royaltyExport, /Distributed/)
+  assert.doesNotMatch(royaltyExport, /CC-603/)
+  await click('Invoices')
+  const beforePrint = prints
+  await click('Print invoice')
+  assert.equal(prints, beforePrint + 1)
+  await click('Simulate refund')
+  await click('Confirm full refund')
+  has('$25 held')
+  has('$25 to reconcile')
+  await click('Reports')
+  await click('Export financial report')
+  await click('Export invoices')
+  assert.match(await read('Webume-test-invoices.csv'), /Refunded/)
+  assert.match(await read('Webume-test-revenue.csv'), /Coastline Cartons/)
+  await mount('/revenue?mode=sample&org=demo-coast')
+  has('$25 held')
+  assert(!btn('Run sample pilot'))
+  await click('Create Team invoice')
+  await click('Simulate payment')
+  await click('Stop renewal')
+  await click('Confirm cancellation')
+  has('Renewal stopped')
+  await mount('/revenue')
+  has('Stripe test mode · disconnected')
+  assert(!btn('Run sample pilot'))
+  await click('Create Pilot invoice')
+  assert(!btn('Simulate payment'))
+  has('Stripe test checkout requires server configuration.')
+  await click('Void invoice')
+  await click('Confirm void')
+  has('Invoice voided')
+  await click('Refresh revenue')
+  has('Void')
   console.log(
     'Total labels',
     buttons.size,

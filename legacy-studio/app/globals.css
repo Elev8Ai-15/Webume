@@ -1256,7 +1256,7 @@ dialog .error {
     overflow: visible !important;
     scrollbar-gutter: auto;
   }
-  body > *:not(dialog),
+  body:not(:has(.invoice.printing)) > *:not(dialog),
   .modal-head,
   .noPrint,
   dialog::backdrop {
@@ -1322,5 +1322,7 @@ dialog .error {
 }
 @media print{.story-excerpt{border-color:#666}.story-excerpt h4{break-after:avoid}}
 
-.studio-hubs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+.studio-hubs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}
+.studio-hubs .story-banner {padding:16px 18px}
+.studio-hubs .story-banner span:last-child {display:none}
 @media(max-width:1060px){.studio-hubs{grid-template-columns:minmax(0,1fr);gap:0}.studio-hubs .story-banner + .story-banner{margin:0;border-top:none}}

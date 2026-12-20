@@ -576,3 +576,321 @@ test('Two independent organizations may each use the same licensed revision once
   assert.equal(new Set(saved.tickets.map((t) => t.buyer)).size, 2)
   assert.equal(new Set(saved.credits.map((t) => t.source)).size, 1)
 })
+
+import { revenue } from '../domain/revenue-store.ts'
+import { day, localAction, report, activeBill, nextMonth } from '../domain/billing.ts'
+import { newOrg } from '../domain/partners.ts'
+import { stripeAction, access } from '../domain/stripe-test.ts'
+const now = Date.UTC(2026, 11, 20, 12)
+const pilot = { type: 'invoice', plan: 'pilot' }
+const practice = { type: 'practice' }
+const commandFor = (type, id) => ({ type, id, confirm: true })
+test('Sample pilot ties royalties to the two confirmed uses and preserves refund history', async (t) => {
+  const db = await dbTest(t)
+  const mode = 'sample',
+    orgId = 'demo-coast'
+  const execute = (cmd, version) => revenue(db, actor, { mode, orgId, cmd, version }, {}, now)
+  const result = await revenue(db, actor, { mode, cmd: practice, version: 0 }, {}, now)
+  const r = result.reports.find((v) => v.id === orgId)
+  assert.equal(r.metrics.gross, 50000)
+  assert.equal(r.metrics.net, 45000)
+  assert.equal(r.metrics.remaining, 5000)
+  assert.equal(r.bills[0].remaining, 2)
+  assert.equal(r.awards.length, 2)
+  assert.deepEqual(r.usage, { matched: 3, reviewed: 3, confirmed: 2 })
+  assert.equal((await revenue(db, actor, { mode: 'personal' })).reports.length, 0)
+  await assert.rejects(revenue(db, other, { mode, orgId }))
+  await assert.rejects(revenue(db, actor, { mode, cmd: practice, version: 1 }))
+  await assert.rejects(execute(commandFor('collect', r.bills[0].id), 1))
+  const pay = commandFor('distribute', r.awards[0].run)
+  const both = await Promise.allSettled([execute(pay, 1), execute(pay, 1)])
+  assert.equal(both.filter((x) => x.status === 'fulfilled').length, 1)
+  await assert.rejects(execute(pay, 2))
+  const after = (await execute(commandFor('refund', r.bills[0].id), 2)).reports.find(
+    (v) => v.id === orgId,
+  )
+  assert.equal(after.metrics.flagged, 2500)
+  assert.equal(after.metrics.net, -2500)
+  assert.equal(after.metrics.heldAmount, 2500)
+  assert.equal(after.metrics.refunds, 50000)
+  await assert.rejects(execute(commandFor('distribute', r.awards[1].run), 3))
+  await assert.rejects(
+    partners(db, actor, { orgId, mode, version: 3, as: 'reader', cmd: testCmd }, now),
+  )
+  assert.equal((await execute()).version, 3)
+})
+test('Package caps apply across licenses and no match costs no use', async (t) => {
+  const db = await dbTest(t),
+    mode = 'sample',
+    orgId = 'demo-coast'
+  const applyAction = async (cmd, as) => {
+    const version = (await load(db, partition(actor.userId, mode))).version
+    return (await partners(db, actor, { mode, orgId, cmd, version, as }, now)).view
+  }
+  await revenue(db, actor, { mode, version: 0, cmd: practice }, {}, now)
+  const g = (await applyAction({ type: 'request', source: 'c5', expert: 'expert', confirm: true }))
+    .grants[0]
+  await applyAction({ type: 'decide', id: g.id, ...verdict }, 'expert')
+  await applyAction({
+    type: 'issue',
+    id: g.id,
+    agreement: 'P-2',
+    days: 14,
+    limit: 10,
+    confirm: true,
+  })
+  const miss = await applyAction({ ...testCmd, model: 'Out of scope' }, 'reader')
+  assert.equal(miss.usage.remaining, 2)
+  assert.equal(miss.runs[0].status, 'No match')
+  const second = sample().cases.find((v) => v.id === 'c5')
+  const test2 = { ...testCmd, query: second.symptom + ' ' + second.clue, ticket: 'DIFFERENT' }
+  const v = await applyAction(test2, 'reader')
+  assert.equal(v.usage.remaining, 1)
+  assert(!JSON.stringify(v).includes('50000'))
+  assert(!JSON.stringify(v).includes('billing'))
+  const last = await applyAction({ ...testCmd, ticket: 'FINAL' }, 'reader')
+  assert.equal(last.usage.remaining, 0)
+  await assert.rejects(applyAction({ ...testCmd, ticket: 'OVER' }, 'reader'), /No funded uses/)
+  await applyAction(
+    { type: 'answer', id: last.runs[0].id, answer: 'A batch problem.', minutes: 8 },
+    'reader',
+  )
+  await applyAction({ type: 'grade', id: last.runs[0].id, ...verdict, usual: false }, 'expert')
+})
+test('Monthly cutoff, explicit renewal, cancellation, void and non-retroactive eligibility', () => {
+  const o = newOrg('Mayfair', true, now),
+    s = sample()
+  const send = (a, at = now) => localAction(o, a, 'sample', at)
+  const start = Date.UTC(2027, 0, 31, 16)
+  assert.equal(nextMonth(start), Date.UTC(2027, 1, 28, 16))
+  send(pilot)
+  const first = o.billing.bills[0]
+  assert.throws(() => activeBill(o, now), /Payment is pending/)
+  assert.throws(() => send(pilot))
+  send({ type: 'void', id: first.id })
+  assert.equal(activeBill(o, now), undefined)
+  assert.throws(() => send(commandFor('collect', first.id)))
+  send({ type: 'invoice', plan: 'team' })
+  const b = o.billing.bills[0]
+  send(commandFor('collect', b.id))
+  assert.equal(report(s, o, now).metrics.monthly, 90000)
+  assert.throws(() => send(commandFor('renew', b.id)))
+  assert.throws(() => activeBill(o, b.until))
+  send(commandFor('renew', b.id), b.until)
+  const next = o.billing.bills[0]
+  assert.equal(next.uses, 12)
+  send(commandFor('stop', next.id), b.until)
+  assert.equal(report(s, o, b.until).metrics.monthly, 0)
+  assert.equal(activeBill(o, b.until).id, next.id)
+  assert.throws(() => send(commandFor('renew', next.id), next.until))
+  send(pilot, next.until)
+  assert.equal(report(s, o, next.until).metrics.gross, 180000)
+})
+test('Only the owner sees billing. The API rejects forged prices, roles, payment and unconfigured checkout', async (t) => {
+  const { db, orgId, state, act, source } = await team(t)
+  const bill = async (cmd, user = actor) =>
+    revenue(db, user, { orgId, mode: 'personal', version: (await state()).version, cmd }, {}, now)
+  await act(other, join)
+  await assert.rejects(bill(pilot, other))
+  await assert.rejects(bill({ ...pilot, cents: 10 }))
+  await assert.rejects(bill(practice))
+  const result = await bill(pilot),
+    id = result.reports[0].bills[0].id
+  assert.equal(result.reports[0].metrics.pending, 50000)
+  assert(!JSON.stringify(result).includes(source))
+  assert(!JSON.stringify(await act(other)).includes(id))
+  await assert.rejects(bill(commandFor('collect', id)))
+  await assert.rejects(bill(commandFor('checkout', id)))
+  await assert.rejects(revenue(db, actor, { mode: 'personal', as: 'reader' }))
+  assert.equal((await bill()).reports[0].metrics.gross, 0)
+})
+const stripeFixture = {
+  STRIPE_TEST_OWNER_ID: 'a',
+  STRIPE_TEST_SECRET_KEY: ['sk', 'test', 'fixture'].join('_'),
+  STRIPE_TEST_DESTINATION: 'acct_fixture',
+  WEBUME_BILLING_ORIGIN: 'https://studio.example.org',
+}
+function paymentSetup(plan = 'pilot') {
+  const o = newOrg('Test', false, now)
+  localAction(o, { type: 'invoice', plan }, 'personal', now)
+  const b = o.billing.bills[0]
+  const charge = {
+    id: 'ch_example',
+    livemode: false,
+    amount: b.cents,
+    amount_refunded: 0,
+    currency: 'usd',
+    paid: true,
+    captured: true,
+    disputed: false,
+    created: now / 1000,
+  }
+  const session = {
+    id: 'cs_test_example',
+    livemode: false,
+    currency: 'usd',
+    client_reference_id: b.id,
+    amount_total: b.cents,
+    mode: plan === 'team' ? 'subscription' : 'payment',
+    status: 'open',
+    payment_status: 'unpaid',
+    url: 'https://checkout.stripe.com/c/pay/example',
+    payment_intent: 'pi_example',
+    subscription: 'sub_example',
+    invoice: 'in_example',
+  }
+  const intent = {
+    id: 'pi_example',
+    livemode: false,
+    status: 'succeeded',
+    amount_received: b.cents,
+    currency: 'usd',
+    latest_charge: charge,
+  }
+  const calls = []
+  const fixtures = {
+    'checkout/sessions': session,
+    'checkout/sessions/cs_test_example': session,
+    'payment_intents/pi_example?expand[]=latest_charge': intent,
+    'charges/ch_example': charge,
+  }
+  const fetchStub = async (url, options) => {
+    assert(url.startsWith('https://api.stripe.com/v1/'))
+    const path = url.slice('https://api.stripe.com/v1/'.length)
+    if (options.method === 'POST') assert.match(options.headers['Idempotency-Key'], /^webume-v1-/)
+    calls.push({ path, body: new URLSearchParams(options.body), options })
+    assert(fixtures[path], path)
+    return Response.json(fixtures[path])
+  }
+  const send = (type, id = b.id) =>
+    stripeAction(o, commandFor(type, id), stripeFixture, 'a', now, fetchStub)
+  return { o, b, send, fixtures, calls, charge, session, intent }
+}
+test('Stripe adapter blocks live mode, wrong owner, redirected Checkout and mismatched payments', async () => {
+  assert(
+    !access({ ...stripeFixture, STRIPE_TEST_SECRET_KEY: 'sk' + '_live_' + 'fixture' }, 'a')
+      .checkout,
+  )
+  assert(!access(stripeFixture, 'b').checkout)
+  const { send, session, calls, b, charge } = paymentSetup()
+  session.url = 'https://example.org/forged'
+  await assert.rejects(send('checkout'))
+  session.url = 'https://checkout.stripe.com/c/pay/fixture'
+  assert.equal(await send('checkout'), session.url)
+  assert.equal(calls[0].body.get('line_items[0][price_data][unit_amount]'), '50000')
+  assert.equal(
+    calls[0].options.headers['Idempotency-Key'],
+    calls[1].options.headers['Idempotency-Key'],
+  )
+  await send('sync')
+  assert.equal(b.paid, undefined)
+  Object.assign(session, { status: 'complete', payment_status: 'paid', livemode: true })
+  await assert.rejects(send('sync'))
+  session.livemode = false
+  session.amount_total = 1
+  await assert.rejects(send('sync'))
+  session.amount_total = b.cents
+  charge.amount = 3
+  await assert.rejects(send('sync'))
+  assert.equal(b.paid, undefined)
+  charge.amount = 50000
+  await send('sync')
+  assert.equal(b.paid, now)
+  assert.equal(b.until, now + 30 * day)
+})
+
+test('Stripe recurring sandbox checks the actual paid invoice and rolls into one new term', async () => {
+  const { o, b, send, session, fixtures, calls, charge } = paymentSetup('team')
+  await send('checkout')
+  assert.equal(calls[0].body.get('line_items[0][price_data][recurring][interval]'), 'month')
+  Object.assign(session, { status: 'complete', payment_status: 'paid' })
+  const sub = (fixtures['subscriptions/sub_example'] = {
+    id: 'sub_example',
+    livemode: false,
+    status: 'active',
+    cancel_at_period_end: false,
+    latest_invoice: 'in_example',
+  })
+  function cycle(id, pi, start, end) {
+    fixtures['invoices/' + id] = {
+      id,
+      livemode: false,
+      currency: 'usd',
+      status: 'paid',
+      amount_paid: b.cents,
+      parent: { subscription_details: { subscription: sub.id } },
+      lines: { has_more: false, data: [{ period: { start: start / 1000, end: end / 1000 } }] },
+    }
+    fixtures['invoice_payments?invoice=' + id + '&status=paid'] = {
+      has_more: false,
+      data: [
+        {
+          id: 'inpay_fixture',
+          livemode: false,
+          invoice: id,
+          currency: 'usd',
+          amount_paid: b.cents,
+          status: 'paid',
+          payment: { type: 'payment_intent', payment_intent: pi },
+        },
+      ],
+    }
+  }
+  cycle('in_example', 'pi_example', now, nextMonth(now))
+  await send('sync')
+  assert.equal(b.until, nextMonth(now))
+  sub.latest_invoice = 'in_renew'
+  cycle('in_renew', 'pi_renew', b.until, nextMonth(b.until))
+  fixtures['payment_intents/pi_renew?expand[]=latest_charge'] = {
+    id: 'pi_renew',
+    currency: 'usd',
+    amount_received: 90000,
+    status: 'succeeded',
+    livemode: false,
+    latest_charge: { ...charge, id: 'ch_renew', created: b.until / 1000 },
+  }
+  await send('sync')
+  const next = o.billing.bills[0]
+  assert.notEqual(next.id, b.id)
+  assert.equal(next.remoteInvoice, 'in_renew')
+  assert.equal(next.until, nextMonth(b.until))
+  assert.equal(report(sample(), o, b.until).metrics.gross, 180000)
+  sub.cancel_at_period_end = true
+  await send('stop', next.id)
+  assert.equal(next.stop, true)
+  assert.equal(calls.at(-1).body.get('cancel_at_period_end'), 'true')
+})
+test('Stripe Connect sandbox validates transfer destination, retrieves a prior result on retry and freezes refunds', async () => {
+  const { o, b, send, session, fixtures, charge, calls } = paymentSetup()
+  await send('checkout')
+  Object.assign(session, { status: 'complete', payment_status: 'paid' })
+  await send('sync')
+  const run = { id: 'ticket1', ticket: 'Q-1', bill: b.id, score: { accept: true } }
+  o.runs.push(run)
+  const group = 'WU_' + run.id
+  const lookup = (fixtures['transfers?transfer_group=' + group] = { has_more: false, data: [] })
+  const transfer = (fixtures.transfers = {
+    id: 'tr_test',
+    livemode: false,
+    currency: 'usd',
+    amount: 2500,
+    amount_reversed: 0,
+    destination: 'acct_wrong',
+    source_transaction: charge.id,
+    transfer_group: group,
+  })
+  await assert.rejects(send('distribute', run.id), /needs reconciliation/)
+  assert.equal(o.billing.distributions.length, 0)
+  transfer.destination = 'acct_fixture'
+  lookup.data.push(transfer)
+  await send('distribute', run.id)
+  assert.equal(o.billing.distributions[0].ref, 'tr_test')
+  assert.equal(calls.filter((c) => c.path === 'transfers').length, 1)
+  await assert.rejects(send('distribute', run.id))
+  o.runs.push({ ...run, id: 'ticket2' })
+  charge.amount_refunded = 1000
+  await send('distribute', 'ticket2')
+  assert.equal(o.billing.distributions.length, 1)
+  assert.equal(b.refunded, 1000)
+  assert.throws(() => activeBill(o, now))
+})

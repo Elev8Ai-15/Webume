@@ -45,6 +45,7 @@ export async function commit(
   next: Studio,
   cmd:
     | Command
+    | { type: 'billing'; action: string }
     | {
         type: 'partners'
         action: string
@@ -59,7 +60,7 @@ export async function commit(
       'INSERT INTO revisions(space,version,action,recorded) VALUES (?,?,?,?)',
       space,
       version + 1,
-      cmd.type === 'partners' ? 'partners.' + cmd.action : cmd.type,
+      'action' in cmd ? cmd.type + '.' + cmd.action : cmd.type,
       Date.now(),
     ),
   ]
