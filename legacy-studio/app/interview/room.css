@@ -1,0 +1,413 @@
+.interview-room {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: radial-gradient(ellipse at 70% 42%, #14264080, transparent 68%), var(--ink);
+}
+.interview-room a {
+  text-decoration: none;
+  color: inherit;
+}
+.interview-room a.btn {
+  color: var(--ink);
+}
+.interview-room header .link {
+  color: var(--gold);
+}
+.ir-tag,
+.ir-status,
+.ir-line,
+.ir-buttons,
+.ir-text {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ir-tag {
+  color: #c2cee0;
+  font-size: 0.94rem;
+}
+.ir-tag svg,
+.ir-steps svg {
+  color: var(--gold);
+}
+.ir-main {
+  margin: auto;
+  width: min(87%, 1170px);
+  padding: clamp(32px, 6vh, 90px) 0;
+}
+.ir-hero,
+.ir-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(350px, 0.85fr);
+  align-items: center;
+  gap: clamp(2rem, 6.5vw, 110px);
+}
+.ir-intro h1,
+.ir-review h1,
+.ir-saved h1 {
+  font: normal clamp(2.8rem, 5.35vw, 5.2rem)/1.08 var(--serif);
+  letter-spacing: -0.047em;
+  margin: 22px 0;
+}
+.ir-main em,
+.ir-lines b,
+.ir-tag svg {
+  color: var(--gold);
+}
+.ir-main p {
+  font-size: 1.08rem;
+  color: #bbc9da;
+  line-height: 1.65;
+  max-width: 52ch;
+}
+.ir-steps {
+  max-width: 480px;
+  margin-top: 2.5rem;
+}
+.ir-steps > div {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  padding-block: 17px;
+}
+.ir-steps > div span {
+  color: var(--muted);
+  font-size: 0.89rem;
+}
+.ir-steps svg {
+  width: 20px;
+}
+.ir-card,
+.ir-live {
+  box-shadow: 0 24px 60px #0004;
+  overflow: hidden;
+  border: 1px solid #e7ce9e42;
+  background: linear-gradient(172deg, #13233a, #0d1829);
+}
+.ir-window {
+  text-align: center;
+  position: relative;
+  isolation: isolate;
+  padding: 18px 0 15px;
+}
+.ir-window:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(180deg, #0c182777 6%, #101e3077 48%, #111e31 100%),
+    url('/summit.png') 80% 56% / cover;
+}
+.ir-window h2 {
+  font: normal 2rem/1.3 var(--serif);
+  margin-bottom: 2px;
+  letter-spacing: -0.045em;
+}
+.ir-window small {
+  color: #ced5df;
+}
+.ir-controls {
+  padding: 12px clamp(18px, 2.6vw, 36px) 26px;
+  display: grid;
+  gap: 16px;
+}
+.ir-controls .ir-dest {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  color: #d5deea;
+}
+.ir-dest select {
+  width: auto;
+  min-width: 142px;
+  margin: 0;
+  font-size: 0.94rem;
+}
+.ir-consent {
+  color: #ced7e4;
+  font-size: 0.91rem;
+  line-height: 1.5;
+  align-items: start;
+  gap: 0.75rem;
+}
+.ir-consent input {
+  margin-top: 3px;
+  flex: none;
+}
+.ir-controls > .btn {
+  width: 100%;
+  min-height: 51px;
+}
+.call-ellis:disabled {
+  opacity: 0.72;
+}
+.ir-text,
+.ir-status,
+.ir-buttons {
+  margin-inline: auto;
+  justify-content: center;
+}
+.ir-text {
+  color: #e6e9ef;
+}
+.ir-controls > small {
+  text-align: center;
+  line-height: 1.45;
+}
+.ir-controls small,
+.ir-main small {
+  font-size: 0.86rem;
+}
+.sound {
+  height: 154px;
+  margin: 0 auto 4px;
+  display: grid;
+  place-items: center;
+  position: relative;
+  isolation: isolate;
+}
+.ripples {
+  position: absolute;
+  width: 130px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid #ffe0a670;
+  box-shadow:
+    0 0 0 13px #d9ad6712,
+    0 0 0 29px #ffe2b908,
+    0 0 0 44px #ffe2b90a,
+    0 18px 32px #0007;
+  background: radial-gradient(circle at 53% 35%, #584831aa, #101e32 65%);
+  z-index: -1;
+}
+.wave {
+  height: 98px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  filter: drop-shadow(0 0 10px #ffdf973d);
+}
+.wave i {
+  display: block;
+  border-radius: 2px;
+  width: 3px;
+  background: linear-gradient(#ad8246, #fff1c6 44%, #f6d592 70%, #b68140);
+}
+@keyframes ellis-voice {
+  0%,
+  100% {
+    transform: scaleY(0.37);
+  }
+  45% {
+    transform: scaleY(1.12);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .talking .wave i {
+    animation: ellis-voice 0.89s ease-in-out infinite;
+  }
+}
+.ir-line {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.ir-live {
+  margin: auto;
+  padding: clamp(18px, 3vw, 40px);
+  max-width: 740px;
+  text-align: center;
+}
+.ir-live .ir-line {
+  font-size: 0.95rem;
+  color: #c8d4e4;
+}
+.ir-live .sound {
+  margin-top: 1rem;
+}
+.ir-status {
+  color: var(--gold);
+  font-size: 0.9rem;
+  margin-top: 18px;
+}
+.ir-live h2 {
+  font: normal clamp(1.35rem, 2.3vw, 1.95rem)/1.3 var(--serif);
+  letter-spacing: -0.025em;
+  margin: 14px auto 24px;
+  max-width: 36ch;
+}
+.ir-live form {
+  text-align: left;
+}
+.ir-live form textarea {
+  min-height: 86px;
+}
+.ir-end {
+  color: #ffd7ce;
+  background: #46202a;
+  border-color: #aa5e60;
+}
+.ir-buttons {
+  margin-block: 20px;
+}
+.ir-lines {
+  border-top: 1px solid var(--line);
+  margin-top: 1rem;
+  text-align: left;
+  max-height: 205px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding-right: 0.4rem;
+}
+.ir-lines p {
+  font-size: 1rem;
+  margin-top: 14px;
+  max-width: none;
+  white-space: pre-wrap;
+}
+.ir-lines b {
+  display: block;
+  font-size: 0.86rem;
+}
+.ir-review > p {
+  max-width: 64ch;
+}
+.ir-grid {
+  grid-template-columns: 0.87fr 1.13fr;
+  align-items: start;
+  margin-top: 32px;
+  gap: 28px;
+}
+.ir-grid aside {
+  position: sticky;
+  top: 22px;
+}
+.ir-grid .ir-lines {
+  max-height: 62vh;
+}
+.ir-grid form textarea {
+  min-height: 92px;
+}
+.ir-grid h2 {
+  margin-bottom: 8px;
+}
+.ir-tick {
+  color: var(--gold);
+  width: 48px;
+  height: 48px;
+  margin: 0 auto 22px;
+}
+.ir-saved h1 {
+  font-size: 2.55rem;
+  overflow-wrap: anywhere;
+}
+.ir-saved p {
+  margin: auto;
+}
+.interview-room footer {
+  margin-top: 0;
+}
+@media (max-width: 1050px) {
+  .ir-steps > div {
+    grid-template-columns: 26px auto;
+    gap: 3px 9px;
+  }
+  .ir-steps > div span {
+    grid-column: 2;
+  }
+  .ir-steps svg {
+    grid-row: span 2;
+  }
+}
+@media (max-width: 805px) {
+  .ir-hero,
+  .ir-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
+  }
+  .ir-main {
+    max-width: 570px;
+  }
+  .ir-steps,
+  .ir-tag {
+    display: none;
+  }
+  .ir-intro h1 {
+    margin: 0.7rem 0;
+  }
+  .ir-intro p {
+    font-size: 1rem;
+  }
+  .ir-grid aside {
+    position: static;
+  }
+  .ir-grid .ir-lines {
+    max-height: 220px;
+  }
+  .ir-window .sound,
+  .ir-live .sound {
+    height: 110px;
+    transform: scale(0.77);
+  }
+  .ir-window h2 {
+    font-size: 1.75rem;
+  }
+  .interview-room .top {
+    justify-content: space-between;
+  }
+  .ir-controls {
+    gap: 13px;
+  }
+  .ir-main .eyebrow {
+    font-size: 0.78rem;
+  }
+}
+@media (max-width: 490px) {
+  .ir-main {
+    width: 91%;
+    padding: 25px 0;
+  }
+  .ir-intro h1 {
+    font-size: clamp(2rem, 9.7vw, 2.65rem);
+  }
+  .ir-window {
+    padding-block: 7px;
+  }
+  .ir-window h2 {
+    font-size: 1.5rem;
+  }
+  .ir-controls {
+    padding: 12px 17px 20px;
+  }
+  .ir-controls > .btn {
+    min-height: 46px;
+  }
+  .ir-line .btn {
+    width: auto;
+  }
+  .ir-buttons .btn {
+    width: auto;
+    padding: 12px 15px;
+  }
+  .ir-live .ir-line {
+    font-size: 0.83rem;
+  }
+  .ir-review h1 {
+    font-size: 2.55rem;
+  }
+  .ir-tag {
+    display: none;
+  }
+  .interview-room footer span {
+    white-space: normal;
+  }
+  .ir-live .wave {
+    gap: 2px;
+  }
+}

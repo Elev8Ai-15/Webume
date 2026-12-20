@@ -1,0 +1,182 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { Miniflare } from 'miniflare'
+test('compiled Worker enforces the request boundary and persists a sample through D1', async (t) => {
+  const base = resolve('dist/server')
+  const modules = readdirSync(base, { recursive: true })
+    .filter((p) => p.endsWith('.js'))
+    .sort((a, b) => Number(b === 'index.js') - Number(a === 'index.js'))
+    .map((p) => ({ type: 'ESModule', path: resolve(base, p) }))
+  const mf = new Miniflare({
+    modules,
+    modulesRoot: base,
+    d1Databases: ['DB'],
+    compatibilityDate: '2026-05-15',
+    compatibilityFlags: ['nodejs_compat'],
+    cf: false,
+  })
+  t.after(() => mf.dispose())
+  const db = await mf.getD1Database('DB')
+  for (const s of readFileSync('drizzle/0000_slow_spiral.sql', 'utf8').split(
+    '--> statement-breakpoint',
+  ))
+    await db.prepare(s).run()
+  const url = 'http://localhost/api/studio?mode=sample'
+  const identity = {
+    'oai-authenticated-user-id': 'local-actor',
+    'oai-authenticated-user-email': 'fixture@example.org',
+  }
+  const api = (body, headers = {}, user = identity) =>
+    mf.dispatchFetch('http://localhost/api/partners', {
+      method: 'POST',
+      headers: {
+        ...user,
+        'Content-Type': 'application/json',
+        'X-Webume-Action': 'partners',
+        ...headers,
+      },
+      body: JSON.stringify(body),
+    })
+  const mode = { mode: 'personal' }
+  assert.equal((await api(mode, {}, {})).status, 401)
+  assert.equal((await api(mode, { origin: 'https://other.example.org' })).status, 403)
+  assert.equal((await api(mode, { 'X-Webume-Action': 'studio' })).status, 403)
+  assert.equal((await api({ ...mode, as: 'expert' })).status, 400)
+  assert.equal((await api({ ...mode, account: 'foreign' })).status, 400)
+  const initial = await api(mode, { origin: 'http://localhost' })
+  assert.equal(initial.status, 200)
+  assert.equal(initial.headers.get('cache-control'), 'private, no-store')
+  assert.deepEqual((await initial.json()).list, [])
+  const read = async () => mf.dispatchFetch(url, { headers: identity })
+  assert.equal((await mf.dispatchFetch(url)).status, 401)
+  const first = await read()
+  assert.equal(first.status, 200)
+  const x = await first.json()
+  assert.equal(x.data.chapters.length, 3)
+  assert.equal(x.version, 0)
+  assert.equal(x.coach, false)
+  const message = JSON.stringify({
+    mode: 'sample',
+    version: 0,
+    cmd: { type: 'profile', data: { ...x.data.profile, name: 'Fixture author' } },
+  })
+  const write = async (body, headers) =>
+    mf.dispatchFetch(url, {
+      method: 'POST',
+      headers: { ...identity, 'Content-Type': 'application/json', ...headers },
+      body,
+    })
+  const good = { 'X-Webume-Action': 'studio' }
+  assert.equal((await write(message, {})).status, 403)
+  assert.equal((await write(message, { ...good, 'sec-fetch-site': 'cross-site' })).status, 403)
+  assert.equal((await write('{', good)).status, 400)
+  assert.equal((await write(message, good)).status, 200)
+  assert.equal((await write(message, good)).status, 409)
+  const saved = await (await read()).json()
+  assert.equal(saved.data.profile.name, 'Fixture author')
+  assert.equal(saved.version, 1)
+  assert.equal(
+    (
+      await write(
+        JSON.stringify({ coach: true, consent: true, symptom: 'test', clue: 'test' }),
+        good,
+      )
+    ).status,
+    400,
+  )
+})
+test('private interview route, offline setup and microphone-only LiveKit grants', async (t) => {
+  const base = resolve('dist/server')
+  const fixture = {
+    LIVEKIT_API_KEY: 'fixture',
+    LIVEKIT_API_SECRET: 'token-test-only-no-external-access'.repeat(2),
+    LIVEKIT_URL: 'wss://example.livekit.cloud',
+    WEBUME_VOICE_ENABLED: 'true',
+  }
+  for (const variant of ['offline', 'trial', 'live']) {
+    const bindings =
+      variant === 'offline'
+        ? {}
+        : variant === 'live'
+          ? fixture
+          : {
+              ...fixture,
+              LIVEKIT_API_KEY: '',
+              LIVEKIT_API_SECRET: '',
+              WEBUME_ONE_CALL: 'dummy',
+              WEBUME_ONE_CALL_ROOM: 'webume-interview-example',
+              WEBUME_ONE_CALL_UNTIL: new Date(Date.now() + 100000).toISOString(),
+            }
+    const mf = new Miniflare({
+      modules: readdirSync(base, { recursive: true })
+        .filter((p) => p.endsWith('.js'))
+        .sort((a, b) => Number(b === 'index.js') - Number(a === 'index.js'))
+        .map((p) => ({ type: 'ESModule', path: resolve(base, p) })),
+      modulesRoot: base,
+      d1Databases: ['DB'],
+      compatibilityDate: '2026-05-15',
+      compatibilityFlags: ['nodejs_compat'],
+      cf: false,
+      bindings,
+    })
+    t.after(() => mf.dispose())
+    const db = await mf.getD1Database('DB')
+    for (const sql of readFileSync('drizzle/0000_slow_spiral.sql', 'utf8').split(
+      '--> statement-breakpoint',
+    ))
+      await db.prepare(sql).run()
+    const headers = {
+      'oai-authenticated-user-id': 'one',
+      'oai-authenticated-user-email': 'one@example.org',
+      'Content-Type': 'application/json',
+      'X-Webume-Action': 'call',
+    }
+    const call = (h = headers, consent = true) =>
+      mf.dispatchFetch('http://localhost/api/livekit/token', {
+        method: 'POST',
+        headers: h,
+        body: JSON.stringify({ consent }),
+      })
+    const landing = await mf.dispatchFetch('http://localhost/interview', { headers })
+    assert.equal(landing.status, 200)
+    assert.match(await landing.text(), /Ellis/)
+    assert.equal((await call({})).status, 401)
+    assert.equal((await call({ ...headers, 'sec-fetch-site': 'cross-site' })).status, 403)
+    assert.equal((await call(headers, false)).status, 400)
+    if (variant === 'offline') {
+      assert.equal((await call()).status, 503)
+      continue
+    }
+    if (variant === 'trial') {
+      const results = await Promise.all([call(), call()])
+      assert.equal(results.filter((r) => r.ok).length, 1)
+      assert.equal((await call()).status, 503)
+      continue
+    }
+    const r = await call()
+    assert.equal(r.status, 200)
+    assert.match(r.headers.get('cache-control'), /no-store/)
+    const { token, roomName } = await r.json()
+    const { TokenVerifier } = await import('livekit-server-sdk')
+    const p = await new TokenVerifier(fixture.LIVEKIT_API_KEY, fixture.LIVEKIT_API_SECRET).verify(
+      token,
+    )
+    assert.equal(p.video.room, roomName)
+    assert.match(roomName, /^webume-interview-/)
+    assert.equal(p.video.canPublishData, false)
+    const raw = JSON.parse(Buffer.from(token.split('.')[1], 'base64url'))
+    assert.deepEqual(raw.video.canPublishSources, ['microphone'])
+    assert.equal(raw.exp - raw.nbf, 120)
+    assert.equal(raw.roomConfig.agents.length, 1)
+    assert.equal(raw.roomConfig.agents[0].agentName, 'webume-interviewer-v1')
+    assert.equal(raw.roomConfig.maxParticipants, 2)
+    assert.equal(JSON.parse(raw.roomConfig.agents[0].metadata).guest, raw.sub)
+    assert.ok(!JSON.stringify(raw).includes('one@example.org'))
+    assert.notEqual((await (await call()).json()).roomName, roomName)
+    assert.equal((await call()).status, 200)
+    assert.equal((await call()).status, 429)
+    assert.equal((await call({ ...headers, 'oai-authenticated-user-id': 'two' })).status, 200)
+  }
+})

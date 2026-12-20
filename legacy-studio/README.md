@@ -1,0 +1,42 @@
+# Webume | Legacy Intelligence
+
+Private pilot studio for preserving the expertise behind a career. Read docs/PLAN.md for the design, docs/OPERATIONS.md for the architecture and integration/webume/README.md for the optional source-side export route. This standalone v5 app has its own dependency lock, build and test commands. Run them inside the legacy-studio directory. The original Webume application remains at the repository root.
+
+## Try it
+- Open Organizations in Sample, then follow the role prompts through independent review, license activation and a locked ticket comparison. See docs/PARTNERS.md for the complete rehearsal and operating limits.
+- Open Career stories in the overview, or follow the link after saving an interview. The private editor lets the author decide which stories appear in the employer view. See docs/CAREER-STORIES.md for the workflow and privacy checks.
+- Start in Sample. In Review desk select Test a match, then Fill a sample ticket and Lock and compare. Compare the returned clue with the fictional ground truth. Enter a rationale and minutes, select the correct-and-material option and record the outcome. The ledger adds one $25 test entry.
+- Try a different ticket with an unsupported model. The system declines. A repeated ticket under the same buyer is blocked. Select one buyer to export a private CSV.
+- In Knowledge vault open the draft and resume it. Add a specific confirmation source and exception. Review the disclosure, submit, then simulate a peer decision in Sample.
+- Switch via the Sample button or initials. Personal starts empty. In My Webume edit your profile or import a ProfileData JSON file. Add a chapter, then capture an incident. A personal case may be saved, submitted or withdrawn. Only the separate named reviewer can approve it. The current owner-private deployment cannot admit another person. No invitation sends an email or grants site access.
+- Employer view prints a profile and can save a portable web page. Inspect it before sharing. Private data export contains sensitive notes and is intended only for the owner. Archive export is one-way. Import accepts a career profile, not a full workspace backup.
+
+## Portable development setup
+Use Node.js 24, npm and a modern browser. Unzip first. In the directory containing package.json run the following commands in order. The migration is for a fresh local database only.
+
+```sh
+npm ci
+npm run typecheck
+npm test
+npm run build
+npm run test:worker
+npm run test:journey
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_slow_spiral.sql
+npm run dev
+```
+
+Open the loopback address printed by the last command. The optional development sign-in path is /signin-with-chatgpt?return_to=/ on that local address. The portable starter can simulate one test user there. A development session without an identity uses temporary tab storage for interaction testing. It cannot issue invitations. Hosted requests require platform identity. Never expose development mode or trust identity headers on an open origin.
+
+This distribution excludes the hosted project identifier, runtime data and deployment credentials. No keys are needed for guided questions, D1 emulation, matching or simulations. The optional external question requires server-side ANTHROPIC_API_KEY and INTERVIEW_MODEL. See docs/OPERATIONS.md. No billing gateway is connected.
+
+## Project layout
+- app contains the responsive studio, profile, vault, interview, review desk, ledger and same-origin API.
+- domain contains validation, state transitions, projections, matching and D1 repositories.
+- db and drizzle contain schema and the initial migration. Do not edit a migration already applied.
+- tests contains the domain, D1 and compiled Worker checks.
+- integration/webume contains an optional Clerk-protected route for staging in the original app.
+- docs/RUNTIME.md documents the underlying framework starter. Where its initial defaults differ, this readme and the actual manifest take precedence.
+- public holds original artwork and local font subsets with their licenses.
+
+## Release limits
+The private edition is for educational, historical rehearsal with non-sensitive data. Sample career details and companies are fictional. A credited use is a test event, never proof of payment or an enforceable contract. The app has no live equipment interface. Do not enable production advice, paid operations or shared customer data until the gates in the plan have been cleared.

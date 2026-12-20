@@ -1,0 +1,801 @@
+// React and simulated DOM events, rendered against compiled Worker and real disposable D1.
+import { JSDOM } from 'jsdom'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { Miniflare } from 'miniflare'
+import { setTimeout as pause } from 'node:timers/promises'
+test('studio to interviewer and back, with independent reviewer and D1', async (t) => {
+  const base = resolve('dist/server')
+  const mf = new Miniflare({
+    modules: readdirSync(base, { recursive: true })
+      .filter((p) => p.endsWith('.js'))
+      .sort((a, b) => Number(b === 'index.js') - Number(a === 'index.js'))
+      .map((p) => ({ type: 'ESModule', path: resolve(base, p) })),
+    modulesRoot: base,
+    d1Databases: ['DB'],
+    compatibilityDate: '2026-05-15',
+    compatibilityFlags: ['nodejs_compat'],
+    cf: false,
+  })
+  t.after(() => mf.dispose())
+  const db = await mf.getD1Database('DB')
+  for (const sql of readFileSync('drizzle/0000_slow_spiral.sql', 'utf8').split(
+    '--> statement-breakpoint',
+  ))
+    await db.prepare(sql).run()
+  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/' })
+  const w = dom.window
+  for (const k of [
+    'window',
+    'document',
+    'location',
+    'history',
+    'sessionStorage',
+    'localStorage',
+    'HTMLElement',
+    'Node',
+    'HTMLInputElement',
+    'HTMLSelectElement',
+    'HTMLTextAreaElement',
+  ])
+    globalThis[k] = w[k]
+  const files = new Map(),
+    buttons = new Set(),
+    saves = []
+  let prints = 0,
+    actor = 'owner',
+    pending = 0
+  const orig = globalThis.fetch
+  w.HTMLDialogElement.prototype.showModal = function () {
+    this.open = true
+  }
+  w.HTMLDialogElement.prototype.close = function () {
+    this.open = false
+  }
+  w.HTMLAnchorElement.prototype.click = function () {
+    files.set(this.download, this.href)
+  }
+  w.scrollTo = () => {}
+  w.print = () => prints++
+  const read = async (name) => {
+    assert.ok(files.has(name), name)
+    return (await orig(files.get(name))).text()
+  }
+  const request = (url, init = {}) =>
+    mf.dispatchFetch('http://localhost' + url, {
+      ...init,
+      headers: {
+        ...init.headers,
+        'oai-authenticated-user-id': actor,
+        'oai-authenticated-user-email': actor + '@example.org',
+      },
+    })
+  const get = async (mode = 'sample') =>
+    (await (await request('/api/studio?mode=' + mode)).json()).data
+  globalThis.fetch = async (url, info) => {
+    if (!url.startsWith('/api/')) return orig(url, info)
+    pending++
+    try {
+      const res = await request(url, info)
+      const data = await res.text()
+      if (info?.body && res.ok) saves.push(JSON.parse(info.body).cmd?.type)
+      return new Response(data, {
+        status: res.status,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    } finally {
+      pending--
+    }
+  }
+  const React = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const Home = (await import('../app/page.tsx')).default
+  const Room = (await import('../app/interview/room.tsx')).default
+  const Hub = (await import('../app/partners/hub.tsx')).default
+  const Stories = (await import('../app/stories/studio.tsx')).default
+  const all = (s, root = document) => [...root.querySelectorAll(s)]
+  const one = (s, root = document) => root.querySelector(s)
+  const text = (n) => (n?.textContent || '').replace(/\s+/g, ' ').trim()
+  const area = () => one('dialog[open]') || document
+  const label = (n) => n.getAttribute('aria-label') || text(n)
+  const has = (v) =>
+    assert.ok(
+      text(document.body).includes(v),
+      'Expected ' + v + ' in ' + text(area() === document ? document.body : area()).slice(0, 450),
+    )
+  const settle = async () => {
+    await pause(12)
+    for (let i = 0; i < 400 && (pending || one('[aria-busy="true"]')); i++) await pause(10)
+    await pause(14)
+  }
+  let root
+  const mount = async (path = '/') => {
+    root?.unmount()
+    w.history.replaceState(null, '', path)
+    root = createRoot(one('#root'))
+    root.render(
+      React.createElement(
+        path.startsWith('/partners')
+          ? Hub
+          : path.startsWith('/interview')
+            ? Room
+            : path.startsWith('/stories')
+              ? Stories
+              : Home,
+      ),
+    )
+    await settle()
+    await pause(40)
+    await settle()
+  }
+  t.after(() => {
+    root?.unmount()
+    globalThis.fetch = orig
+    w.close()
+  })
+  const press = async (n) => {
+    assert.ok(n)
+    assert.ok(!n.matches(':disabled'), 'disabled ' + label(n))
+    buttons.add(label(n).slice(0, 45))
+    n.click()
+    await settle()
+  }
+  const btn = (s, i = 0, scope = area()) =>
+    all('button', scope).filter((b) => (typeof s === 'string' ? label(b) === s : s.test(label(b))))[
+      i
+    ]
+  const click = async (s, i = 0) => {
+    const b = btn(s, i)
+    assert.ok(
+      b,
+      'Missing ' +
+        s +
+        ' among ' +
+        all('button', area()).map(label).join(', ').slice(0, 500) +
+        ' alert ' +
+        text(one('[role="alert"]')),
+    )
+    await press(b)
+  }
+  const field = (s) =>
+    all('input,textarea,select', area()).find((n) =>
+      (n.getAttribute('aria-label') || text(n.closest('label'))).startsWith(s),
+    )
+  const set = async (s, v, expected = v) => {
+    let n = field(s)
+    assert.ok(n, 'Missing field ' + s)
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(n), 'value').set.call(n, v)
+    n.dispatchEvent(new w.Event(n.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
+    await pause(6)
+    assert.equal(n.value, expected)
+  }
+  const fill = async (obj) => {
+    for (const [k, v] of Object.entries(obj)) await set(k, v)
+  }
+  const check = async (n = 0) => {
+    const tick = all('input[type=checkbox]', area())[n]
+    assert.ok(tick)
+    tick.click()
+    await settle()
+  }
+  const upload = async (data) => {
+    const el = one('input[type=file]')
+    Object.defineProperty(el, 'files', {
+      configurable: true,
+      value: [new File([data], 'career.json')],
+    })
+    el.dispatchEvent(new w.Event('change', { bubbles: true }))
+    await settle()
+  }
+  const close = () => click('Close')
+  const openRow = async (str) => {
+    const r = all('.caseRow').find((b) => text(b).includes(str))
+    assert.ok(r, 'Row missing ' + str)
+    await press(r)
+  }
+  const back = () => click('Webume home')
+  const profile = {
+    basics: { name: 'Audit Profile', title: 'Analyst' },
+    experience: [
+      { role: 'Imported', company: 'Test Co' },
+      { role: 'Omitted', company: 'Other Co' },
+    ],
+  }
+  const begin = async (title) => {
+    await fill({ 'Case title': title, 'Equipment model': 'Inventory audit' })
+    await click('Continue')
+  }
+  const finish = async () => {
+    await fill({
+      'What did': 'Shipment counts differed on Tuesdays',
+      'What made': 'Only the overnight ledger changed',
+    })
+    await click('Back')
+    await click('Continue')
+    assert.equal(field('What did').value, 'Shipment counts differed on Tuesdays')
+    await click('Continue')
+    await fill({
+      'Confirmed cause': 'Duplicate report in second system',
+      Evidence: 'Redacted sample journal',
+      'When would': 'Other ledger types have different schedules',
+    })
+    await click('Continue')
+    assert.ok(btn('Submit for review').disabled)
+    await check()
+    await click('Submit for review')
+  }
+  const decision = async (review = true, yes = true) => {
+    await set(
+      review ? 'Review rationale' : 'What did the original',
+      'Confirmed by the original closed record.',
+    )
+    if (!review) {
+      await set('Assisted review', '5.5')
+      await check()
+    }
+    await set('Decision', yes ? 'yes' : 'no')
+    await click(review ? 'Submit decision' : 'Record outcome')
+  }
+  await mount()
+  has('Welcome back')
+  await click('Navigation')
+  await click('Navigation')
+  await click('Overview')
+  await click('Getting started')
+  await click('Build your Webume')
+  await back()
+  for (let i = 0; i < 4; i++) {
+    await press(all('.stats button')[i])
+    assert.ok(one('main h1'))
+    await back()
+  }
+  await click('View all', 1)
+  await press(one('dialog .feed button'))
+  await close()
+  await press(one('.feed button'))
+  await close()
+  await click('View all')
+  has('Knowledge vault')
+  await back()
+  await click('Sample')
+  await click('How the studio works')
+  await click('Test a match')
+  await close()
+  await click('Workspace settings')
+  await click('Edit my profile')
+  await set('Display name', 'Morgan Audit')
+  await click('Save profile')
+  await mount()
+  has('Welcome back, Morgan')
+  await click('View Webume')
+  await click('Edit profile')
+  await fill({
+    'Professional headline': 'Demo director',
+    Location: 'FL',
+    'Professional story': 'Text <script> & notes',
+    Skills: 'Audit, Planning, Audit',
+  })
+  await click('Save profile')
+  await click('Export Webume JSON')
+  const p = JSON.parse(await read('Webume-profile.json'))
+  assert.deepEqual(p.skills, ['Audit', 'Planning'])
+  assert.ok(!p.cases)
+  await click('Employer view')
+  await click('Print or save PDF')
+  assert.equal(prints, 1)
+  await click('Save web profile')
+  const html = await read('Webume-career.html')
+  assert.ok(html.includes('&lt;script&gt;') && !html.includes('Evidence reference'))
+  await close()
+  await click('Add chapter')
+  await fill({
+    Role: 'Staging',
+    Company: 'Example',
+    Started: '2020',
+    Ended: '2023',
+    'What did': 'Retail audits',
+    Responsibilities: 'Check A\nCheck B',
+  })
+  await click(/Add a measurable/)
+  await set('Result', '12')
+  assert.ok(btn('Save chapter').disabled)
+  has('Enter both Result')
+  await set('Measurement', 'sites')
+  await click('Save chapter')
+  await mount('/#career')
+  has('Staging')
+  assert.equal((await get()).chapters[0].metrics[0].label, 'sites')
+  await click('Edit chapter')
+  await set('Role', 'Updated role')
+  await click('Save chapter')
+  await click('Edit chapter')
+  await click('Remove chapter')
+  await click('Cancel')
+  await click('Remove chapter')
+  await click('Confirm')
+  assert.ok(!(await get()).chapters.some((c) => c.role === 'Updated role'))
+  await click('Import profile')
+  await click('Download current profile as a template')
+  assert.equal(JSON.parse(await read('Webume-format.json')).basics.name, 'Morgan Audit')
+  await upload('{')
+  has('Choose a Webume')
+  await upload(JSON.stringify(profile))
+  await check(1)
+  await click('Import selected profile')
+  const roleOrder = all('article h3').map(text)
+  await mount('/#career')
+  assert.ok((await get()).chapters.some((c) => c.role === 'Imported'))
+  assert.ok(!(await get()).chapters.some((c) => c.role === 'Omitted'))
+  assert.deepEqual(all('article h3').map(text), roleOrder)
+  await click('Capture a case')
+  await set('Case title', 'Draft for discard')
+  await click('Save draft')
+  await click('Knowledge vault')
+  await set('Search cases', 'nonexistent')
+  has('No cases match')
+  await set('Search cases', 'discard')
+  await set('Filter by status', 'Draft')
+  await openRow('Draft for discard')
+  await click('Continue interview')
+  assert.equal(field('Case title').value, 'Draft for discard')
+  await close()
+  await openRow('Draft for discard')
+  await click('Discard draft')
+  await click('Confirm')
+  has('No cases match')
+  await back()
+  await click('Capture a case')
+  await begin('Inventory clues')
+  await finish()
+  await mount('/#desk')
+  await openRow('Inventory clues')
+  await decision(true, false)
+  await click('Knowledge vault')
+  await set('Filter by status', 'Returned')
+  await openRow('Inventory clues')
+  await click('Revise case')
+  for (let i = 0; i < 3; i++) await click('Continue')
+  await check()
+  await click('Submit for review')
+  await click('Review desk')
+  await openRow('Inventory clues')
+  await decision()
+  await click('Knowledge vault')
+  await openRow('Inventory clues')
+  await click('Test a match')
+  assert.equal(field('Equipment model').value, 'Inventory audit')
+  await close()
+  await openRow('Inventory clues')
+  await click('Withdraw case')
+  await click('Confirm')
+  await set('Filter by status', 'Withdrawn')
+  await openRow('Inventory clues')
+  has('Withdrawn')
+  await close()
+  await click('Review desk')
+  assert.ok(btn('Export buyer report').disabled)
+  await click('Test a match')
+  await click('Fill a sample ticket')
+  const ticket = field('Ticket ID').value
+  await click('Lock and compare')
+  has('Locked match')
+  await decision(false)
+  await mount('/#desk')
+  await openRow(ticket)
+  has('Matched the recorded cause')
+  await close()
+  await set('Buyer filter', 'Harbor')
+  await click('Export buyer report')
+  assert.ok((await read('Private-review.csv')).includes(ticket))
+  await click('Test a match')
+  await click('Fill a sample ticket')
+  await set('Ticket ID', ticket)
+  await click('Lock and compare')
+  has('already been recorded')
+  await set('Ticket ID', 'Unsupported')
+  await set('Equipment model', 'XYZ 90')
+  await click('Lock and compare')
+  has('Declined')
+  await decision(false, false)
+  await click('Royalties')
+  has('$225')
+  await click('Export statement')
+  assert.ok((await read('Webume-test-statement.csv')).includes(ticket))
+  await openRow(ticket)
+  await close()
+  await click('Sample')
+  await click('Download private data')
+  assert.equal(JSON.parse(await read('Private-Webume-sample.json')).credits.length, 9)
+  await click('Reset sample data')
+  await click('Reset samples')
+  await mount()
+  has('$200')
+  await click('Getting started')
+  await click('Open personal workspace')
+  await click('Knowledge vault')
+  await click('Capture a case')
+  await click('Import Webume')
+  await close()
+  await click('Getting started')
+  await click('Capture a case')
+  await click('Add a chapter')
+  await fill({ Role: 'Manager', Company: 'Training Co' })
+  await click('Save chapter')
+  await click('Capture a case')
+  await begin('Private incident')
+  await finish()
+  await openRow('Private incident')
+  await click('Assign reviewer')
+  const invite = async () => {
+    await set('Reviewer email', 'peer@example.org')
+    await click('Create review link')
+    return new URL(field('Single-use link').value).hash
+  }
+  const link = await invite()
+  await mount('/' + link)
+  has('unavailable for this account')
+  actor = 'peer'
+  await mount('/' + link)
+  has('Private incident')
+  await decision()
+  has('Decision recorded')
+  await mount('/' + link)
+  has('unavailable for this account')
+  actor = 'owner'
+  await mount('/#desk')
+  await click('Test a match')
+  await fill({
+    'Buyer code': 'A',
+    'Ticket ID': 'P1',
+    'Equipment model': 'Inventory audit',
+    'Initial observation': 'Shipment counts differed on Tuesdays. Overnight ledger changed.',
+    'Usual answer': 'Different hours',
+    'Usual review': '22',
+  })
+  await click('Lock and compare')
+  await click('Assign outcome reviewer')
+  const link2 = await invite()
+  actor = 'peer'
+  await mount('/' + link2)
+  await decision(false)
+  has('Decision recorded')
+  actor = 'owner'
+  await mount('/#royalties')
+  has('$25')
+  assert.equal((await get('personal')).credits.length, 1)
+  await click('Private')
+  await click('Erase personal workspace')
+  await click('Erase all records')
+  await mount()
+  assert.equal((await get('personal')).chapters.length, 0)
+  await click('Explore sample workspace')
+  has('$200')
+  console.log('Studio labels', buttons.size, 'writes', saves.filter(Boolean).length)
+  assert.equal(one('a[aria-label="Voice interview"]').getAttribute('href'), '/interview')
+  await mount('/interview')
+  await click('Start written interview')
+  await set('Your answer', 'Store inventory was missing on the shelf.')
+  await click('Continue')
+  has('What did you see on the floor')
+  await set('Your answer', 'The second display was empty.')
+  await click('Finish early')
+  has('Private draft')
+  assert.equal(field('Decisive clue').value, 'The second display was empty.')
+  await click('Discard')
+  await click('Cancel')
+  await click('Discard')
+  await click('Discard notes')
+  assert.equal((await get('personal')).cases.length, 0)
+  await click('Start written interview')
+  const replies = [
+    'Only the overnight shift had returns',
+    'The register clock lagged by a day',
+    'Daily returns',
+    'I was not sure',
+    'Redacted journal',
+    'Other stores use different reporting',
+    'Overnight returns',
+  ]
+  for (const [i, v] of replies.entries()) {
+    if (i === 4) has('Which part of the story can you verify')
+    await set('Your answer', v)
+    await click(i === 6 ? 'Review notes' : 'Continue')
+  }
+  assert.equal(field('First observation').value, replies[0])
+  await fill({
+    Role: 'Lead',
+    Company: 'Fictional Company',
+    'Story title': 'Edited overnight returns',
+    'Confirmed cause': '',
+  })
+  await click('Save private draft')
+  has('Open knowledge vault')
+  const saved = await get('personal'),
+    draft = saved.cases[0]
+  assert.equal(saved.chapters.length, 1)
+  assert.equal(draft.cause, '')
+  assert.equal(draft.consent, false)
+  assert.equal(draft.status, 'Draft')
+  assert.equal(draft.chapter, saved.chapters[0].id)
+  assert.equal(draft.title, 'Edited overnight returns')
+  assert.ok(!JSON.stringify(saved).includes('I was not sure'))
+  await click('New interview')
+  await mount('/#vault')
+  await openRow(draft.title)
+  await click('Continue interview')
+  assert.equal(field('Case title').value, draft.title)
+  await close()
+  let speech,
+    rec,
+    stops = 0
+  w.SpeechRecognition = class {
+    start() {
+      rec = this
+    }
+    abort() {
+      stops++
+    }
+  }
+  w.SpeechSynthesisUtterance = class {
+    constructor(text) {
+      this.text = text
+    }
+  }
+  globalThis.SpeechSynthesisUtterance = w.SpeechSynthesisUtterance
+  w.speechSynthesis = { getVoices: () => [], speak: (u) => (speech = u), cancel: () => {} }
+  await mount('/interview')
+  assert.ok(btn('Call Ellis · Guided').disabled)
+  await check()
+  await click('Call Ellis · Guided')
+  assert.match(speech.text, /Ellis, your AI interviewer at web-oo-may\./)
+  assert.ok(!speech.text.includes('Webume'))
+  await click('Speak now')
+  has('Listening')
+  await click('Mute')
+  has('Microphone muted')
+  await click('Unmute')
+  rec.onresult({ results: [{ isFinal: true, 0: { transcript: 'The morning shift changed.' } }] })
+  rec.onend()
+  await settle()
+  has('You mentioned the timing')
+  await click('End call')
+  assert.equal(field('First observation').value, 'The morning shift changed.')
+  assert.ok(stops > 0)
+  await mount('/interview')
+  await check()
+  await click('Call Ellis · Guided')
+  await click('Speak now')
+  rec.onerror({ error: 'not-allowed' })
+  await settle()
+  has('Microphone access was denied')
+  assert.ok(field('Your answer'))
+  await click('Skip question')
+  await click('Finish early')
+  assert.equal((await get('personal')).cases.length, 1)
+  // The interview has no public side effects. Exercise the optional linked story against D1.
+  await mount('/interview')
+  await click('Type instead')
+  await set('Your answer', 'The morning count on the sales floor was wrong.')
+  await click('Continue')
+  await set('Your answer', 'The same shelf appeared twice near the shift change.')
+  await click('Finish early')
+  await fill({
+    'Story title': 'Finding a duplicate shelf',
+    'Evidence reference': 'PRIVATE-RECEIPT-42',
+  })
+  await check()
+  await fill({
+    'What I did': 'I compared both ledgers and checked the shelf.',
+    'What changed': 'Both counts agreed after the duplicate was removed.',
+  })
+  await click('Save private draft')
+  const viewLink = all('a')
+    .find((x) => text(x) === 'Open career story')
+    ?.getAttribute('href')
+  assert.match(viewLink, /^\/stories\?mode=personal#/)
+  const state = await get('personal')
+  const sid = state.cases[0].id
+  assert.equal(state.stories[0].id, sid)
+  assert.equal(state.stories[0].included, false)
+  assert.equal(state.cases[0].consent, false)
+  await mount(viewLink)
+  has('4 of 4 complete')
+  assert.equal(field('What I did').value, 'I compared both ledgers and checked the shelf.')
+  assert.ok(!text(document.body).includes('PRIVATE-RECEIPT-42'))
+  await click('Employer view')
+  assert.ok(!text(one('.portfolio')).includes('Finding a duplicate shelf'))
+  await close()
+  await click('Inventory control')
+  await set('Custom skill', 'Lead training')
+  await click('Add skill')
+  await click('Remove Lead training')
+  await set('Story headline', 'Private <script> example')
+  await set('Source interview', draft.id, sid)
+  await settle()
+  await click('Keep editing')
+  assert.equal(field('Story headline').value, 'Private <script> example')
+  const recent = await (await request('/api/studio?mode=personal')).json()
+  const otherWrite = await request('/api/studio', {
+    method: 'POST',
+    headers: { 'X-Webume-Action': 'studio', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      mode: 'personal',
+      version: recent.version,
+      cmd: { type: 'profile', data: { ...recent.data.profile, name: 'Another tab' } },
+    }),
+  })
+  assert.equal(otherWrite.status, 200)
+  await click('Save private story')
+  has('another tab')
+  await click('Check latest version')
+  has('Workspace refreshed')
+  await click('Save private story')
+  assert.ok(btn('Include in employer view').disabled)
+  await check()
+  await click('Include in employer view')
+  await mount(viewLink)
+  await click('View full Webume')
+  assert.ok(text(one('.portfolio')).includes('Private <script> example'))
+  await click('Save web profile')
+  const employer = await read('Webume-career.html')
+  assert.match(employer, /Private &lt;script&gt; example/)
+  assert.match(employer, /Inventory control/)
+  assert.ok(
+    !employer.includes('PRIVATE-RECEIPT-42') &&
+      !employer.includes('Finding a duplicate shelf') &&
+      !employer.includes(sid),
+  )
+  const publicCopy = await (await request('/api/studio?mode=personal&view=employer')).json()
+  assert.deepEqual(Object.keys(publicCopy).sort(), ['chapters', 'profile'])
+  assert.ok(!JSON.stringify(publicCopy).includes('PRIVATE-RECEIPT-42'))
+  assert.ok(!JSON.stringify(publicCopy).includes(sid))
+  await close()
+  const caseLink = all('a')
+    .find((x) => text(x) === 'Open source case')
+    ?.getAttribute('href')
+  await mount(caseLink)
+  assert.ok(text(area()).includes('PRIVATE-RECEIPT-42'))
+  await close()
+  await click('My Webume')
+  await click('Employer view')
+  assert.ok(text(one('.portfolio')).includes('Private <script> example'))
+  await close()
+  await mount(viewLink)
+  await click('Remove from employer view')
+  await click('Employer view')
+  assert.ok(!text(one('.portfolio')).includes('Private <script> example'))
+  await close()
+  await set('What changed', 'temporary edit')
+  await click('Undo edits')
+  await click('Delete story')
+  await click('Delete story only')
+  assert.equal((await get('personal')).stories.length, 0)
+  assert.equal((await get('personal')).cases.length, 2)
+  await mount('/stories?mode=sample#c1')
+  has('The midnight inventory gap')
+  await set('Story headline', 'Unsaved working text')
+  await set('Source interview', 'c2', 'c1')
+  await settle()
+  await click('Discard edits and switch')
+  has('Coaching new shift leads')
+  assert.equal(field('What I did').value, '')
+  await click('Save private story')
+  assert.ok(!btn('Include in employer view'))
+  assert.equal((await get('personal')).stories.length, 0)
+  await mount('/stories?mode=sample#c1')
+  await check()
+  await click('Include in employer view')
+  await click('Employer view')
+  assert.ok(text(one('.portfolio')).includes('The midnight inventory gap'))
+  const beforeHide = await (await request('/api/studio?mode=sample')).json()
+  const removeFromOtherTab = await request('/api/studio', {
+    method: 'POST',
+    headers: { 'X-Webume-Action': 'studio', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      mode: 'sample',
+      version: beforeHide.version,
+      cmd: { type: 'hideStory', id: 'c1' },
+    }),
+  })
+  assert.ok(removeFromOtherTab.ok)
+  files.delete('Webume-career.html')
+  await click('Save web profile')
+  has('Your Webume changed')
+  assert.equal(files.has('Webume-career.html'), false)
+  assert.ok(!text(one('.portfolio')).includes('The midnight inventory gap'))
+  await click('Save web profile')
+  assert.doesNotMatch(await read('Webume-career.html'), /The midnight inventory gap/)
+  await close()
+  const oldCount = (await get()).credits.length
+  await mount('/?mode=sample')
+  assert(one('a[href="/partners?mode=sample"]'))
+  await mount('/partners?mode=sample')
+  has('Harbor Packaging')
+  assert.equal(field('Case revision').value, 'c0')
+  await check()
+  await click('Request expert review')
+  has('Awaiting review')
+  await click('Switch to reviewer')
+  has('Anonymized lot comparison A-19')
+  await check()
+  await click('Record review')
+  await click('Switch to owner')
+  has('Ready to license')
+  await check()
+  await click('Activate license')
+  has('0 of 5 uses')
+  await click('Switch to reader')
+  await check()
+  await click('Lock baseline and match')
+  has('Licensed clue')
+  assert(!text(document.body).includes('Packaging variation in a single lot'))
+  await click('Lock assisted answer')
+  await click('Switch to reviewer')
+  has('Packaging variation in a single lot')
+  await check()
+  await click('Record outcome')
+  await click('Switch to owner')
+  has('1 of 5 uses')
+  await click('Tickets')
+  has('Confirmed')
+  await click('Export results')
+  assert.match(await read('Webume-ticket-summary.csv'), /HP-401/)
+  await click('Activity')
+  await click('Export activity')
+  assert.match(await read('Webume-organization-activity.csv'), /SAMPLE-019/)
+  await click('Pause organization')
+  await click('Confirm pause')
+  has('Member access is paused')
+  await click('Resume organization')
+  await click('Licenses')
+  await click('Revoke license')
+  await click('Confirm revocation')
+  await mount('/partners?mode=sample')
+  has('Revoked')
+  assert.equal((await get()).credits.length, oldCount + 1)
+  await mount('/partners')
+  await set('Organization name', 'Harbor West')
+  await click('Create organization')
+  await set('Member email', 'nia@example.org')
+  await click('Create invitation')
+  has('Invited')
+  actor = 'nia'
+  await mount('/partners')
+  has('Invitation to join')
+  await check()
+  await click('Accept invitation')
+  has('The owner must check')
+  assert(!btn('Members'))
+  actor = 'owner'
+  await mount('/partners')
+  await click('Members')
+  await fill({ 'Exact model': 'Atlas 40', 'Qualification reference': 'Reference 145' })
+  await check()
+  await click('Record qualification')
+  has('Checked through')
+  await click('Remove member')
+  await click('Confirm removal')
+  actor = 'nia'
+  await mount('/partners')
+  assert(!text(document.body).includes('Harbor West'))
+  actor = 'owner'
+  await mount('/partners')
+  await click('New organization')
+  await set('Organization name', 'Harbor East')
+  await click('Create organization')
+  assert.equal(field('Organization').options.length, 2)
+  await set('Organization', field('Organization').options[1].value)
+  await settle()
+  assert.equal(text(one('.p-title h2')), 'Harbor West')
+  assert.equal((await get('personal')).organizations.length, 2)
+  console.log(
+    'Total labels',
+    buttons.size,
+    'successful writes',
+    saves.filter(Boolean).length,
+    'mutations',
+    new Set(saves.filter(Boolean)).size,
+  )
+})
