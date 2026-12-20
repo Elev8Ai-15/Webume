@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useEffectEvent } from 'react'
 import { Download, Printer } from 'lucide-react'
 import { sample, empty, type Mode } from '@/domain/studio'
 import { employerCopy, type EmployerCopy } from '@/domain/stories'
@@ -9,7 +9,7 @@ import { Portfolio, exportPage } from './career'
 // tab may have hidden a story since this dialog was opened.
 export function EmployerView({ mode, local }: { mode: Mode; local?: boolean }) {
   const [copy, setCopy] = useState<EmployerCopy>(),
-    [busy, setBusy] = useState(false),
+    [busy, setBusy] = useState(true),
     [message, setMessage] = useState('')
   const seq = useRef(0)
   async function verify(action?: 'print' | 'file') {
@@ -47,10 +47,17 @@ export function EmployerView({ mode, local }: { mode: Mode; local?: boolean }) {
       if (request === seq.current) setBusy(false)
     }
   }
+  const refresh = useEffectEvent(() => verify())
+  const invalidate = useEffectEvent(() => {
+    seq.current++
+  })
   useEffect(() => {
-    void verify()
+    let disposed = false
+    queueMicrotask(() => {
+      if (!disposed) void refresh()
+    })
     function revisit() {
-      if (document.visibilityState === 'visible') void verify()
+      if (document.visibilityState === 'visible') void refresh()
       else {
         seq.current++
         setCopy(undefined)
@@ -58,7 +65,8 @@ export function EmployerView({ mode, local }: { mode: Mode; local?: boolean }) {
     }
     document.addEventListener('visibilitychange', revisit)
     return () => {
-      seq.current++
+      disposed = true
+      invalidate()
       document.removeEventListener('visibilitychange', revisit)
     }
   }, [mode, local])

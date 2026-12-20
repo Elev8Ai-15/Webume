@@ -186,7 +186,12 @@ test('D1 personal pilot with named reviewer, approval and one reused version acr
       [id, 2500],
     ],
   )
+  const pending = (await send({ ...trial, buyer: 'Pending' })).data.tickets[0]
+  const permit = await send(share(pending.id))
+  assert.equal((await assigned(db, other, permit.token)).ticket.id, pending.id)
   await send({ type: 'withdraw', id })
+  await assert.rejects(assigned(db, other, permit.token))
+  await assert.rejects(send(share(pending.id)))
   assert.equal((await send({ ...trial, buyer: 'Gamma' })).data.tickets[0].match, null)
   assert.equal((await state()).data.credits.length, 2)
 })
@@ -1151,4 +1156,76 @@ test('Removing a listing prevents a fresh match through either marketplace or or
   const generic = await buyer(testCmd)
   assert.equal(generic.runs[0].status, 'No match')
   assert.equal(generic.usage.remaining, 5)
+})
+
+test('Calibration matrix distinguishes supporting observations from contradictory and generic terms', () => {
+  const cases = [
+    ['Carton seams split on the morning shift with creases.', 'c0'],
+    ['The supplier batch and carton seams split were flagged.', 'c0'],
+    ['No delivery delays. The carton seams split and we found creases.', 'c0'],
+    ['Wrong inserts in sealed orders came from revised print runs.', 'c5'],
+    ['Carton seams split, but we saw no creases.', null],
+    ['Carton seams split across lines.', null],
+    ['Carton seams split and creases were ruled out.', null],
+    ['Carton seams split. Creases were absent.', null],
+    ['Carton seams split. We did not see creases.', null],
+    ['Carton seams split without creases.', null],
+    ['Wrong inserts in sealed orders, never revised print runs.', null],
+    ['Carton seams split during the same shift.', null],
+    ['Only creases were visible.', null],
+    ['Carton seams split. We didn’t see supplier changes.', null],
+  ]
+  for (const [q, id] of cases) assert.equal(findMatch(src.cases, 'Atlas 40', q).match, id, q)
+})
+test('Conflicting observations leave package, license and ledger unchanged', async (t) => {
+  const { buyer, state } = await demoShop(t)
+  await buyer(buy('seals'))
+  const before = (await state()).data
+  const v = await buyer({
+    ...testCmd,
+    listing: 'seals',
+    query: 'Carton seams split, but there were no creases.',
+  })
+  assert.equal(v.runs[0].status, 'No match')
+  assert(!v.runs[0].hint)
+  assert.equal(v.usage.remaining, 5)
+  assert.equal(v.market.listings.find((x) => x.id === 'seals').remaining, 24)
+  const after = (await state()).data
+  assert.deepEqual(after.credits, before.credits)
+  assert.deepEqual(after.tickets, before.tickets)
+})
+test('Every write path enforces the same transport rules and byte limits without relying on Content-Length', async () => {
+  const { readAction } = await import('../app/api/request.ts')
+  for (const intent of ['studio', 'revenue', 'partners', 'call']) {
+    const make = (body, headers = {}) =>
+      new Request('https://studio.example.org/api', {
+        method: 'POST',
+        body,
+        headers: {
+          'x-webume-action': intent,
+          'content-type': 'application/json;charset=utf-8',
+          ...headers,
+        },
+      })
+    assert.deepEqual(await readAction(make('{"ok":true}'), intent), { ok: true })
+    await assert.rejects(readAction(make('{}', { origin: 'https://other.example.org' }), intent), {
+      status: 403,
+    })
+    await assert.rejects(
+      readAction(make('{}', { 'content-type': 'application/json-fake' }), intent),
+      { status: 403 },
+    )
+    await assert.rejects(readAction(make('{'), intent), { status: 400 })
+    await assert.rejects(readAction(make('{}', { 'content-length': '1500001' }), intent), {
+      status: 413,
+    })
+  }
+  await assert.rejects(readAction(makeUnicode(), 'call'), { status: 413 })
+  function makeUnicode() {
+    return new Request('https://studio.example.org/api', {
+      method: 'POST',
+      headers: { 'x-webume-action': 'call', 'content-type': 'application/json' },
+      body: JSON.stringify({ note: 'é'.repeat(128) }),
+    })
+  }
 })

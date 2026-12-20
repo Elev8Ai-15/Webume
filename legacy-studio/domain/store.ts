@@ -96,6 +96,17 @@ export async function commit(
     !['saveStory', 'deleteStory', 'includeStory', 'hideStory'].includes(cmd.type)
   )
     statements.push(q('DELETE FROM invites WHERE space=? AND target=?', space, cmd.id))
+  if (cmd.type === 'withdraw') {
+    // A reviewer invitation for an unsettled ticket points to the ticket, not the case.
+    statements.push(
+      q(
+        "DELETE FROM invites WHERE space=? AND target IN (SELECT id FROM records WHERE space=? AND kind='tickets' AND json_extract(data,'$.match')=?)",
+        space,
+        space,
+        cmd.id,
+      ),
+    )
+  }
   if (cmd.type === 'partners' && JSON.parse(space)[1] === 'personal') {
     const target = 'org:' + cmd.org.id
     if (cmd.invalidate)
@@ -182,7 +193,7 @@ export async function assigned(db: D1Database, actor: Actor, token: string, cmd?
       ? c.id === t.match && c.status === 'Approved' && c.consent
       : c.id === p.target && c.status === 'In review',
   )
-  check(c || t, 'Review closed.')
+  check(c || (t && !t.match), 'Review closed.')
   if (!cmd) return { ticket: t, entry: c, target: p.target }
   check(
     (cmd.type === 'score' || cmd.type === 'review') &&

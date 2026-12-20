@@ -935,7 +935,7 @@ dialog .error {
   .brand {
     font-size: 1.7rem;
   }
-  .brand img {
+  .brand .webume-logo {
     width: 34px;
     height: 34px;
   }
@@ -1014,7 +1014,7 @@ dialog .error {
     font-size: 1.47rem;
     gap: 5px;
   }
-  .brand img {
+  .brand .webume-logo {
     width: 30px;
   }
   .mode {
@@ -1292,7 +1292,7 @@ dialog .error {
 .interview-nav {padding:10px 0}
 @media(max-width:1290px){.interview-nav span{display:none}.interview-nav{padding-inline:6px}}
 @media(min-width:966px) and (max-width:1100px){.top{gap:10px}.tools{gap:10px}nav{gap:13px}.top .help{display:none}}
-@media(max-width:480px){.top .tools{gap:6px}.top{gap:4px}.top .brand{font-size:1.32rem;gap:4px}.top .brand img{width:29px}.interview-nav{padding-inline:3px}.tools .account{display:none}}
+@media(max-width:480px){.top .tools{gap:6px}.top{gap:4px}.top .brand{font-size:1.32rem;gap:4px}.top .brand .webume-logo{width:29px}.interview-nav{padding-inline:3px}.tools .account{display:none}}
 
 /* Opt-in career stories */
 .story-entry,.story-banner,.story-mini {text-decoration:none}
@@ -1326,3 +1326,6 @@ dialog .error {
 .studio-hubs .story-banner {padding:16px 18px}
 .studio-hubs .story-banner span:last-child {display:none}
 @media(max-width:1060px){.studio-hubs{grid-template-columns:minmax(0,1fr);gap:0}.studio-hubs .story-banner + .story-banner{margin:0;border-top:none}}
+
+.webume-logo {display:inline-block;flex:none;width:40px;aspect-ratio:1;background:url(/favicon.svg) center/contain no-repeat}
+.story-byline .webume-logo {width:28px}

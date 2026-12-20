@@ -261,3 +261,106 @@ test('a spoken correction replaces the obsolete answer and a stop request is nev
   assert.equal(notes.clue, '')
   assert.doesNotMatch(JSON.stringify(notes), /evening|end this interview/)
 })
+
+test('All seven interview prompts and adaptive followups map to the right untagged notes', async () => {
+  const { questions, question } = await import('../domain/interview.ts')
+  const lines = questions.flatMap(([key, text], i) => [
+    { id: 'q' + i, text, who: 'Ellis', final: true },
+    { id: 'a' + i, text: 'My ' + key, who: 'You', final: true },
+  ])
+  const draft = suggest(lines)
+  for (const [k] of questions) assert.equal(draft[k], 'My ' + k, k)
+  for (const [n, answer] of [
+    [1, 'Morning shift'],
+    [1, 'The shelf'],
+    [1, 'A new manager'],
+    [4, 'I suspect'],
+  ]) {
+    const text = question(n, [{ who: 'You', text: answer }])
+    assert.equal(
+      suggest([
+        { who: 'Ellis', text, final: true },
+        { who: 'You', text: 'Followup', final: true },
+      ])[questions[n][0]],
+      'Followup',
+      text,
+    )
+  }
+})
+test('Explicit stops work across guided and live transcripts without mistaking career stories for commands', async () => {
+  const { stopRequest } = await import('../domain/interview.ts')
+  for (const text of [
+    'Please end this interview now.',
+    'I’d like to stop now.',
+    'Stop, please.',
+    'Could we end the call?',
+    'Can you please stop recording?',
+    'Hang up.',
+    'Goodbye!',
+  ]) {
+    assert(stopRequest(text), text)
+    assert.equal(suggest([{ who: 'You', text, key: 'clue', final: true }]).clue, '')
+  }
+  for (const text of [
+    'We had to stop the line.',
+    'Stop the late delivery',
+    'I stopped a transaction.',
+    'Do not stop',
+    'I wanted to finish the call sooner.',
+  ])
+    assert(!stopRequest(text), text)
+})
+test('Final caption fragments compose once, oversized answers stay out, and guided corrections replace the previous answer', () => {
+  const turn = (id, text, key) => ({ id, who: 'You', text, final: true, key })
+  const lines = mergeTurn(
+    [turn('a', 'We checked')],
+    [turn('b', 'two stores.'), turn('b', 'two stores.'), { ...turn('b', 'earlier'), final: false }],
+  )
+  assert.equal(suggest(lines).symptom, 'We checked two stores.')
+  assert.equal(
+    suggest([turn('a', 'a'.repeat(1200)), turn('b', 'overflow'), turn('c', 'tail')]).symptom,
+    '',
+  )
+  const s = suggest([
+    turn('a', 'The evening shift.', 'symptom'),
+    turn('b', 'I meant the morning shift.', 'clue'),
+  ])
+  assert.equal(s.symptom, 'I meant the morning shift.')
+  assert.equal(s.clue, '')
+})
+
+test('A split correction keeps its final detail in the corrected field until the next prompt', () => {
+  const lines = [
+    ['Ellis', 'What was happening?'],
+    ['You', 'The evening shift.'],
+    ['Ellis', 'What did you notice?'],
+    ['You', 'Actually, I meant the morning shift.'],
+    ['You', 'At two stores.'],
+    ['Ellis', 'What tipped you off?'],
+    ['You', 'A double count.'],
+  ].map(([who, text], i) => ({ who, text, id: String(i), final: true }))
+  const draft = suggest(lines)
+  assert.equal(draft.symptom, 'Actually, I meant the morning shift. At two stores.')
+  assert.equal(draft.clue, 'A double count.')
+})
+
+test('Replayed subscription and late unsubscribe cannot duplicate or silence replacement audio', async (t) => {
+  const s = setup(t)
+  await next()
+  const r = s.room
+  r.emit('TrackSubscribed', s.audio)
+  r.emit('TrackSubscribed', s.audio)
+  assert.equal(s.attached, 1)
+  const replacement = { ...s.audio }
+  r.emit('TrackSubscribed', replacement)
+  r.emit('TrackUnsubscribed', s.audio)
+  await next()
+  assert.equal(s.attached, 2)
+  assert.equal(s.removed, 1)
+  assert(!s.blocked.includes(true))
+  await s.call.resume()
+  assert.equal(s.played, 3)
+  s.call.stop()
+  assert.equal(s.removed, 2)
+  assert.equal(s.closed, 1)
+})

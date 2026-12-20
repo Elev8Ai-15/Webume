@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useEffectEvent } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -97,10 +97,17 @@ export default function StoryStudio() {
         warn('Could not load the studio. Check your sign-in and connection.')
     }
   }
+  const invalidate = useEffectEvent(() => {
+    request.current++
+  })
   useEffect(() => {
-    void start()
+    let disposed = false
+    queueMicrotask(() => {
+      if (!disposed) void start()
+    })
     return () => {
-      request.current++
+      disposed = true
+      invalidate()
     }
   }, [])
   useEffect(() => {
@@ -135,7 +142,7 @@ export default function StoryStudio() {
         <header>
           <div className="wrap top">
             <a href={base} className="brand">
-              <img src="/favicon.svg" width="40" height="40" alt="" />
+              <span className="webume-logo" aria-hidden />
               Webume
             </a>
             {snap && (
@@ -689,7 +696,7 @@ function Editor({
         </div>
         <div className="story-paper">
           <div className="story-byline">
-            <img width="28" height="28" alt="" src="/favicon.svg" />
+            <span className="webume-logo" aria-hidden />
             <span>{mode === 'sample' ? 'Sample Webume' : data.profile.name || 'My Webume'}</span>
             <Feather size={22} />
           </div>

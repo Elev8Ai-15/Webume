@@ -6,6 +6,7 @@
     "node": ">=22.13.0"
   },
   "scripts": {
+    "verify": "npm run lint -- --max-warnings=0 && npm run typecheck -- --noUnusedLocals --noUnusedParameters && npm test && npm run build && npm run test:worker && npm run test:journey",
     "test": "node --experimental-strip-types --test tests/studio.test.mjs",
     "test:worker": "node --test tests/worker.test.mjs",
     "typecheck": "tsc --noEmit",

@@ -1,5 +1,5 @@
 'use client'
-import { useState, useRef, useEffect, useCallback } from 'react'
+import { useState, useRef, useEffect, useCallback, useEffectEvent } from 'react'
 import { RefreshCw, Building2 } from 'lucide-react'
 import type { Action } from '@/domain/partners'
 import type { Snapshot } from '@/domain/partner-store'
@@ -111,6 +111,9 @@ export default function Storefront() {
     },
     [],
   )
+  const invalidate = useEffectEvent(() => {
+    serial.current++
+  })
   useEffect(() => {
     const sync = () => {
       sending.current = false
@@ -125,7 +128,7 @@ export default function Storefront() {
     window.addEventListener('popstate', sync)
     window.addEventListener('pageshow', restored)
     return () => {
-      serial.current++
+      invalidate()
       window.removeEventListener('popstate', sync)
       window.removeEventListener('pageshow', restored)
     }
@@ -160,7 +163,7 @@ export default function Storefront() {
       { ...selection, as: id === 'owner' ? undefined : id },
       id === 'owner' ? 'browse' : 'questions',
     )
-  const props = v && { view: v, demo, save, go, switchRole }
+  const props = { demo, save, go, switchRole }
   const item = v?.market.listings.find((i) => page === 'case/' + i.id)
   const desk = '/partners?mode=' + selection.mode + (v ? '&org=' + v.id : '')
   const tabs = owner
@@ -302,7 +305,7 @@ export default function Storefront() {
             </div>
           </div>
         )}
-        {props && v && !v.paused && !v.pending && (
+        {v && !v.paused && !v.pending && (
           <fieldset className="m-work" disabled={busy} key={v.id + v.role}>
             <div className="m-nav">
               {!reviewer && (
@@ -344,18 +347,18 @@ export default function Storefront() {
               </div>
             )}
             {reviewer || (page === 'questions' && !owner) ? (
-              <Questions {...props} />
+              <Questions view={v} {...props} />
             ) : page === 'access' ? (
-              <Orders {...props} />
+              <Orders view={v} {...props} />
             ) : owner ? (
-              <Listings {...props} />
+              <Listings view={v} {...props} />
             ) : page.startsWith('case/') ? (
               <>
                 <button className="link" onClick={() => go('browse')}>
                   All cases
                 </button>
                 {item ? (
-                  <Detail key={item.id} {...props} item={item} />
+                  <Detail key={item.id} view={v} {...props} item={item} />
                 ) : (
                   <p>This listing is no longer available for new questions.</p>
                 )}

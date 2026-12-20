@@ -26,8 +26,17 @@ export function mode(c: Settings) {
     return 'trial'
   return 'offline'
 }
-export async function available(c: Settings, db: D1Database) {
+const voiceQuota = (id: string) =>
+  [JSON.stringify(['voice', id]), new Date().toISOString().slice(0, 10)] as const
+export async function available(c: Settings, db: D1Database, userId?: string) {
   const kind = mode(c)
+  if (kind === 'live' && userId) {
+    const usage = await db
+      .prepare('SELECT calls FROM usage WHERE space=? AND day=?')
+      .bind(...voiceQuota(userId))
+      .first<{ calls: number }>()
+    if (usage && usage.calls >= 3) return 'offline'
+  }
   if (
     kind === 'trial' &&
     (await db
@@ -48,7 +57,7 @@ export async function reserve(db: D1Database, c: Settings, id: string) {
     .prepare(
       'INSERT INTO usage(space,day,calls) VALUES(?,?,1) ON CONFLICT(space,day) DO UPDATE SET calls=calls+1 WHERE calls<3 RETURNING calls',
     )
-    .bind(JSON.stringify(['voice', id]), new Date().toISOString().slice(0, 10))
+    .bind(...voiceQuota(id))
     .first())
 }
 export async function issue(c: Settings) {

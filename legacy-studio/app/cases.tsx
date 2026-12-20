@@ -198,7 +198,7 @@ export function Interview({ u, id, chapter }: { u: Tools; id?: string; chapter?:
       <div>
         <div className="steps">
           {parts.map((v, i) => (
-            <span key={i} className={i <= step ? 'on' : ''} />
+            <span key={v} className={i <= step ? 'on' : ''} />
           ))}
         </div>
         <small>

@@ -196,20 +196,32 @@ export function reviewGaps(c: Input) {
     if (c[k].trim().length < 8) gaps.push(label)
   return gaps
 }
-const words = (v: string) =>
-  new Set(
-    v
-      .toLowerCase()
-      .match(/[a-z0-9]{3,}/g)
-      ?.filter(
-        (w) =>
-          !'the and from with only same after this that when one have were was its their had has each for not before into both when they all other are these across'
-            .split(' ')
-            .includes(w),
-      ) ?? [],
-  )
+// Non-diagnostic words cannot establish the distinct observation that costs a use.
+const stopWords = new Set(
+  'the and from with only same after this that when one have were was its their had has each for not before into both they all other are these across during followed around appeared another line lines any without did'.split(
+    ' ',
+  ),
+)
+const words = (s: string) =>
+  new Set((s.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).filter((w) => !stopWords.has(w)))
+// Fail conservatively on explicit contradictions. This is an English lexical
+// check, not a general language model. Unclear cases should be reviewed manually.
+function deniedWords(text: string) {
+  const negative = new Set<string>()
+  for (const part of text.split(/[.!?;\n]|\b(?:but|however|yet)\b/i)) {
+    if (
+      !/\b(?:no|nor|never|not|none|without|absent|negative for|ruled? out|excluded|false alarm|\w+n['’]t)\b/i.test(
+        part,
+      )
+    )
+      continue
+    for (const w of words(part)) negative.add(w)
+  }
+  return negative
+}
 export function findMatch(cases: Case[], model: string, query: string) {
-  const terms = words(query)
+  const terms = words(query),
+    denied = deniedWords(query)
   const ranked = cases
     .filter(
       (c) => c.status === 'Approved' && c.consent && norm(c.model) === norm(model) && norm(model),
@@ -231,6 +243,8 @@ export function findMatch(cases: Case[], model: string, query: string) {
         ? 'Two cases tie. Refer for human review.'
         : 'No supported match. Check the model, symptom and distinguishing clue.',
     }
+  if ([...first.a, ...first.b].some((w) => denied.has(w)))
+    return { match: null, reason: 'The observations may conflict. Refer for human review.' }
   return {
     match: first.match,
     reason: 'Shared observations: ' + [...first.a, ...first.b].slice(0, 8).join(', '),
@@ -430,9 +444,13 @@ export function transition(
         ),
         'This buyer and ticket have already been recorded.',
       )
-      const { type, ...fields } = cmd
       x.tickets.unshift({
-        ...fields,
+        ticket: cmd.ticket,
+        buyer: cmd.buyer,
+        model: cmd.model,
+        query: cmd.query,
+        minutes: cmd.minutes,
+        baseline: cmd.baseline,
         id: uid(),
         at: now,
         ...findMatch(x.cases, cmd.model, cmd.query),
@@ -466,7 +484,13 @@ export function transition(
       check(
         ctx.mode === 'personal' &&
           (lookup(cmd.id)?.status === 'In review' ||
-            x.tickets.some((t) => t.id === cmd.id && !t.score)),
+            x.tickets.some(
+              (t) =>
+                t.id === cmd.id &&
+                !t.score &&
+                (!t.match ||
+                  x.cases.some((c) => c.id === t.match && c.status === 'Approved' && c.consent)),
+            )),
         'Only open personal reviews may be assigned.',
       )
       break

@@ -101,7 +101,7 @@ export default function Home() {
   }
   function go(n: number) {
     if (busy.current) return
-    location.hash = pages[n]
+    if (location.hash !== '#' + pages[n]) history.pushState(null, '', '#' + pages[n])
     setTab(n)
     open(null)
     window.scrollTo(0, 0)
@@ -194,12 +194,20 @@ export default function Home() {
   }
   useEffect(() => {
     if (!ready || token || !location.hash.startsWith('#case=')) return
-    const caseId = location.hash.slice(6)
-    const found = snap.data.cases.find((item) => item.id === caseId)
-    history.replaceState(null, '', '#vault')
-    setTab(2)
-    if (found) open({ kind: 'detail', id: found.id })
-    else warn('This case is no longer available in this workspace.')
+    const route = location.hash
+    let active = true
+    queueMicrotask(() => {
+      if (!active || location.hash !== route) return
+      const caseId = route.slice(6)
+      const found = snap.data.cases.find((item) => item.id === caseId)
+      history.replaceState(null, '', '#vault')
+      setTab(2)
+      if (found) open({ kind: 'detail', id: found.id })
+      else warn('This case is no longer available in this workspace.')
+    })
+    return () => {
+      active = false
+    }
   }, [ready, token, snap])
   if (token) return <Assigned key={token} token={token} />
   const db = snap.data,
@@ -211,7 +219,11 @@ export default function Home() {
   function switchMode() {
     if (busy.current || !ready) return
     const m = sampleMode ? 'personal' : 'sample'
-    localStorage.setItem('webume-mode', m)
+    try {
+      localStorage.setItem('webume-mode', m)
+    } catch {
+      /* Storage can be disabled. URL links carry the mode. */
+    }
     go(0)
     init(m)
   }
@@ -229,12 +241,16 @@ export default function Home() {
       <header>
         <div className="wrap top">
           <button className="brand" aria-label="Webume home" onClick={() => go(0)}>
-            <img src="/favicon.svg" alt="" width="41" height="41" />
+            <span className="webume-logo" aria-hidden />
             Webume
           </button>
           <nav className={menu ? 'visible' : ''}>{nav}</nav>
           <div className="tools">
-            <a className="interview-nav" href="/interview" aria-label="Voice interview">
+            <a
+              className="interview-nav"
+              href={ready ? '/interview?mode=' + mode : undefined}
+              aria-label="Voice interview"
+            >
               <AudioLines size={19} />
               <span>Interview</span>
             </a>
@@ -496,7 +512,10 @@ export default function Home() {
                   Import a Webume JSON file or add roles by hand. Print only the details meant for
                   employers.
                 </small>
-                <a className="link interview-entry" href="/interview">
+                <a
+                  className="link interview-entry"
+                  href={ready ? '/interview?mode=' + mode : undefined}
+                >
                   <AudioLines />
                   Start a voice interview
                 </a>
@@ -574,7 +593,7 @@ function Assigned({ token }: { token: string }) {
           />
         </>
       )}
-      <a href="/">Return to Webume</a>
+      <a href={'/?mode=personal'}>Return to Webume</a>
     </main>
   )
 }

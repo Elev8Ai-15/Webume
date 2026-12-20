@@ -1,3 +1,4 @@
+import { readAction, RequestProblem, send } from '../request'
 import { env } from 'cloudflare:workers'
 import { available, type Settings } from '@/domain/voice'
 import { z } from 'zod'
@@ -7,11 +8,6 @@ import { Problem, command, check } from '@/domain/studio'
 import { load, apply, assigned, partition, Conflict } from '@/domain/store'
 export const dynamic = 'force-dynamic'
 const mode = z.enum(['sample', 'personal'])
-const send = (data: unknown, status = 200) =>
-  Response.json(data, {
-    status,
-    headers: { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' },
-  })
 const configuration = () =>
   env as Cloudflare.Env & { ANTHROPIC_API_KEY?: string; INTERVIEW_MODEL?: string }
 async function handle(req: Request, write: boolean) {
@@ -30,30 +26,21 @@ async function handle(req: Request, write: boolean) {
       return send({
         ...saved,
         coach: !!(config.ANTHROPIC_API_KEY && config.INTERVIEW_MODEL),
-        voice: await available(config as Cloudflare.Env & Settings, db),
+        voice: await available(config as Cloudflare.Env & Settings, db, user.userId),
       })
     }
-    if (
-      req.headers.get('x-webume-action') !== 'studio' ||
-      req.headers.get('sec-fetch-site') === 'cross-site' ||
-      !req.headers.get('content-type')?.startsWith('application/json')
-    )
-      return send({ message: 'Request blocked.' }, 403)
-    if (Number(req.headers.get('content-length') || 0) > 1500000)
-      return send({ message: 'File too large.' }, 413)
-    const text = await req.text()
-    check(text.length <= 1500000, 'Use a smaller selection.')
-    const r = JSON.parse(text)
-    if (r?.token)
-      return send(
-        await assigned(
-          db,
-          user,
-          z.string().uuid().parse(r.token),
-          r.cmd ? command.parse(r.cmd) : undefined,
-        ),
-      )
-    if (r?.coach === true) {
+    const r = await readAction(req, 'studio')
+    const envelope = z
+      .object({ token: z.unknown().optional(), coach: z.unknown().optional() })
+      .parse(r)
+    if (envelope.token !== undefined) {
+      const { token, cmd } = z
+        .object({ token: z.string().uuid(), cmd: command.optional() })
+        .strict()
+        .parse(r)
+      return send(await assigned(db, user, token, cmd))
+    }
+    if (envelope.coach === true) {
       const fields = z
         .object({
           symptom: z.string().max(1200),
@@ -102,6 +89,7 @@ async function handle(req: Request, write: boolean) {
     const args = z.object({ mode, version: z.number().int().nonnegative(), cmd: command }).parse(r)
     return send(await apply(db, user, args.mode, args.version, args.cmd))
   } catch (e) {
+    if (e instanceof RequestProblem) return send({ message: e.message }, e.status)
     if (e instanceof Conflict)
       return send(
         { message: 'This workspace changed in another tab. Reload before continuing.' },
@@ -113,7 +101,6 @@ async function handle(req: Request, write: boolean) {
         { message: 'Check ' + e.issues[0].path.slice(-1).join('') + ' — ' + e.issues[0].message },
         400,
       )
-    if (e instanceof SyntaxError) return send({ message: 'Invalid request.' }, 400)
     return send(
       { message: 'Could not finish the request. Reload to check the saved version.' },
       500,

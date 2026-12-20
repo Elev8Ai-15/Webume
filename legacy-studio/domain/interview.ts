@@ -43,26 +43,41 @@ export function mergeTurn(turns: Turn[], next: Turn[]): Turn[] {
     const i = copy.findIndex((x) => x.id === t.id && x.who === t.who)
     if (i < 0) {
       const last = copy.at(-1)
-      if (last?.who === t.who && last.text === t.text && last.final) continue
+      if (last?.who === t.who && last.text === t.text && last.final && last.key === t.key) continue
       copy.push(t)
     } else if (!copy[i].final || t.final) copy[i] = t
   }
   return copy
 }
 function topic(q: string): Key | undefined {
-  if (/title|call (?:the |this )?story/i.test(q)) return 'title'
+  if (/\btitle\b|call (?:the |this )?story|chapter in a book|what would you call it\b/i.test(q))
+    return 'title'
   if (/exception|wouldn.t|would you (?:avoid|be careful)|limits?|would this .{0,8}fail/i.test(q))
     return 'limits'
-  if (/evidence|how did you (?:confirm|know|verify)|record|proof/i.test(q)) return 'evidence'
+  if (/evidence|how did you (?:confirm|know|verify|check)|can you verify|record|proof/i.test(q))
+    return 'evidence'
   if (/process|equipment|model number/i.test(q)) return 'model'
   if (/cause|behind it|turned out|responsible for/i.test(q)) return 'cause'
   if (/what was happening|happened|notice first|situation|first sign/i.test(q)) return 'symptom'
-  if (/missed|clue|different|stood out|tipped you/i.test(q)) return 'clue'
-}
-export const stopRequest = (text: string) =>
-  /^(?:please\s+)?(?:(?:end|stop)(?:\s+(?:the |this |our )?(?:call|interview|conversation))?|hang up|goodbye)(?: now)?[.?!]*$/i.test(
-    text.trim(),
+  if (
+    /missed|clue|different|stood out|tipped you|what did you notice|what changed|numbers alone|team was working/i.test(
+      q,
+    )
   )
+    return 'clue'
+}
+export function stopRequest(text: string) {
+  const phrase = text
+    .trim()
+    .toLowerCase()
+    .replaceAll('’', "'")
+    .replace(/[,.!?]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return /^(?:(?:can|could|would) (?:we|you)|i(?:'d| would) like to|i want to|let's)?\s*(?:please )?(?:(?:end|stop|finish)(?: (?:the |this |our )?(?:call|interview|conversation|recording))?|hang up|goodbye)(?: (?:now|here))?(?: please| thank you| thanks)?$/.test(
+    phrase,
+  )
+}
 
 export function suggest(turns: Turn[]): Notes {
   const out: Notes = {
@@ -76,25 +91,35 @@ export function suggest(turns: Turn[]): Notes {
   }
   let current: Key | undefined = 'symptom'
   let previous: Key | undefined
+  let continued: Key | undefined
+  const tooLong = new Set<Key>()
   for (const t of turns) {
     if (!t.final) continue
     if (t.who === 'Ellis') {
       current = topic(t.text)
+      continued = undefined
       continue
     }
-    if (!t.key && (stopRequest(t.text) || /^(?:skip|repeat|say that again)[.?!]*$/i.test(t.text)))
+    if (stopRequest(t.text) || /^(?:skip|repeat|say that again)[.?!]*$/i.test(t.text.trim()))
       continue
     const correction =
-      !t.key &&
+      !!previous &&
       /^(?:actually[, ]+)?(?:I meant\b|correction\b|let me correct that\b|I misspoke\b)/i.test(
         t.text,
       )
-    const k = correction ? previous : t.key || current
-    if (k && (correction || !out[k])) {
+    // Subsequent caption fragments belong to the corrected answer until Ellis speaks again.
+    const k: Key | undefined = correction ? previous : t.key || continued || current
+    const append = !!continued && !t.key && !correction
+    continued = undefined
+    if (k && correction) tooLong.delete(k)
+    if (k && !tooLong.has(k) && (correction || !out[k] || append)) {
       // Explicit corrections replace the prior suggestion. Oversize replies stay in the transcript.
-      out[k] = t.text.length <= fields.find((f) => f[0] === k)![2] ? t.text : ''
+      const value = append ? [out[k], t.text].join(' ').trim() : t.text
+      if (value.length > fields.find((f) => f[0] === k)![2]) tooLong.add(k)
+      out[k] = tooLong.has(k) ? '' : value
+      continued = k
     }
-    previous = k
+    if (k) previous = k
   }
   return out
 }

@@ -13,6 +13,9 @@ Private pilot studio for preserving the expertise behind a career. Read docs/PLA
 - Switch via the Sample button or initials. Personal starts empty. In My Webume edit your profile or import a ProfileData JSON file. Add a chapter, then capture an incident. A personal case may be saved, submitted or withdrawn. Only the separate named reviewer can approve it. The current owner-private deployment cannot admit another person. No invitation sends an email or grants site access.
 - Employer view prints a profile and can save a portable web page. Inspect it before sharing. Private data export contains sensitive notes and is intended only for the owner. Archive export is one-way. Import accepts a career profile, not a full workspace backup.
 
+## Stability checks
+Run `npm run verify` after installing dependencies for the complete automated check. See [the calibration and stability audit](docs/STABILITY-AUDIT.md) for tested behavior, limits and follow-up.
+
 ## Portable development setup
 Use Node.js 24, npm and a modern browser. Unzip first. In the directory containing package.json run the following commands in order. The migration is for a fresh local database only.
 

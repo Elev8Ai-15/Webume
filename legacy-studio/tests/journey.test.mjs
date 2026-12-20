@@ -479,7 +479,10 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   await click('Explore sample workspace')
   has('$200')
   console.log('Studio labels', buttons.size, 'writes', saves.filter(Boolean).length)
-  assert.equal(one('a[aria-label="Voice interview"]').getAttribute('href'), '/interview')
+  const roomPath = one('a[aria-label="Voice interview"]').getAttribute('href')
+  assert.equal(roomPath, '/interview?mode=sample')
+  await mount(roomPath)
+  assert.equal(one('a.brand').getAttribute('href'), '/?mode=sample')
   await mount('/interview')
   await click('Start written interview')
   await set('Your answer', 'Store inventory was missing on the shelf.')
@@ -534,11 +537,11 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   assert.equal(field('Case title').value, draft.title)
   await close()
   let speech,
-    rec,
     stops = 0
+  const recognizers = []
   w.SpeechRecognition = class {
     start() {
-      rec = this
+      recognizers.push(this)
     }
     abort() {
       stops++
@@ -562,8 +565,10 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   await click('Mute')
   has('Microphone muted')
   await click('Unmute')
-  rec.onresult({ results: [{ isFinal: true, 0: { transcript: 'The morning shift changed.' } }] })
-  rec.onend()
+  recognizers
+    .at(-1)
+    .onresult({ results: [{ isFinal: true, 0: { transcript: 'The morning shift changed.' } }] })
+  recognizers.at(-1).onend()
   await settle()
   has('You mentioned the timing')
   await click('End call')
@@ -573,7 +578,7 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   await check()
   await click('Call Ellis · Guided')
   await click('Speak now')
-  rec.onerror({ error: 'not-allowed' })
+  recognizers.at(-1).onerror({ error: 'not-allowed' })
   await settle()
   has('Microphone access was denied')
   assert.ok(field('Your answer'))

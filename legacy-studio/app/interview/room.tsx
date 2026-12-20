@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useEffectEvent } from 'react'
 import {
   AudioLines,
   Phone,
@@ -138,19 +138,32 @@ export default function InterviewRoom() {
         warn('Your workspace could not load. Check your connection and try again.')
     }
   }
+  const endCurrent = useEffectEvent((reason: string) => end(reason, lastTyped.current))
+  const dispose = useEffectEvent(() => {
+    latest.current++
+    run.current++
+    started.current = false
+    session.current?.stop()
+    session.current = null
+  })
   useEffect(() => {
-    canSpeak(supported())
-    void load(
-      new URLSearchParams(window.location.search).get('mode') === 'sample' ? 'sample' : 'personal',
-    )
+    let disposed = false
+    queueMicrotask(() => {
+      if (disposed) return
+      canSpeak(supported())
+      void load(
+        new URLSearchParams(window.location.search).get('mode') === 'sample'
+          ? 'sample'
+          : 'personal',
+      )
+    })
     const hide = () => {
-      if (started.current) end('The call stopped when you left the page.', lastTyped.current)
+      if (started.current) endCurrent('The call stopped when you left the page.')
     }
     window.addEventListener('pagehide', hide)
     return () => {
-      latest.current++
-      run.current++
-      session.current?.stop()
+      disposed = true
+      dispose()
       window.removeEventListener('pagehide', hide)
     }
   }, [])
@@ -169,7 +182,7 @@ export default function InterviewRoom() {
     const t = setInterval(() => {
       const sec = Math.floor((Date.now() - start) / 1000)
       tick(sec)
-      if (sec >= 720) end('The 12-minute interview has ended.', lastTyped.current)
+      if (sec >= 720) endCurrent('The 12-minute interview has ended.')
     }, 500)
     return () => clearInterval(t)
   }, [phase])
@@ -297,7 +310,12 @@ export default function InterviewRoom() {
           if (valid()) setStatus(v)
         },
         turn: (t) => {
-          if (valid()) put(t)
+          if (!valid()) return
+          if (t.who === 'You' && t.final && stopRequest(t.text)) {
+            end()
+            return
+          }
+          put(t)
         },
         blocked: (b) => {
           if (valid()) block(b)
@@ -390,19 +408,20 @@ export default function InterviewRoom() {
     void load(mode)
   }
   const review = phase === 'review'
-  const latestQuestion = turns.filter((t) => t.who === 'Ellis').at(-1)?.text
+  const prompts = turns.filter((t) => t.who === 'Ellis')
+  const latestQuestion = prompts.at(-1)?.text
   return (
     <div className="interview-room">
       <header>
         <div className="wrap top">
-          <a className="brand" href="/">
-            <img src="/favicon.svg" width="40" height="40" alt="" />
+          <a className="brand" href={snap || error ? '/?mode=' + mode : undefined}>
+            <span className="webume-logo" aria-hidden />
             Webume
           </a>
           <span className="ir-tag">
             <AudioLines /> Interview room
           </span>
-          <a className="link" href="/">
+          <a className="link" href={snap || error ? '/?mode=' + mode : undefined}>
             Back to studio
           </a>
         </div>
@@ -550,7 +569,7 @@ export default function InterviewRoom() {
             <Wave talking={status === 'Ellis is speaking' && !muted} />
             <div role="status" className="ir-status">
               {muted ? 'Microphone muted' : status}
-              {channel !== 'live' ? ' · ' + (pointer.current + 1) + ' of ' + questions.length : ''}
+              {channel !== 'live' ? ' · ' + prompts.length + ' of ' + questions.length : ''}
             </div>
             <h2 aria-live="polite">
               {latestQuestion ||

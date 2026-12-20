@@ -96,6 +96,8 @@ test('compiled Worker enforces the request boundary and persists a sample throug
     })
   const good = { 'X-Webume-Action': 'studio' }
   assert.equal((await write(message, {})).status, 403)
+  assert.equal((await write(message, { ...good, origin: 'https://elsewhere.example' })).status, 403)
+  assert.equal((await write(message, { ...good, 'Content-Type': 'application/jsonx' })).status, 403)
   assert.equal((await write(message, { ...good, 'sec-fetch-site': 'cross-site' })).status, 403)
   assert.equal((await write('{', good)).status, 400)
   assert.equal((await write(message, good)).status, 200)
@@ -223,6 +225,14 @@ test('private interview route, offline setup and microphone-only LiveKit grants'
     assert.notEqual((await (await call()).json()).roomName, roomName)
     assert.equal((await call()).status, 200)
     assert.equal((await call()).status, 429)
+    const status = async (h) =>
+      (
+        await (
+          await mf.dispatchFetch('http://localhost/api/studio?mode=personal', { headers: h })
+        ).json()
+      ).voice
+    assert.equal(await status(headers), 'offline')
+    assert.equal(await status({ ...headers, 'oai-authenticated-user-id': 'two' }), 'live')
     assert.equal((await call({ ...headers, 'oai-authenticated-user-id': 'two' })).status, 200)
   }
 })

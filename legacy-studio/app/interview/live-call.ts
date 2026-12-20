@@ -1,7 +1,7 @@
 // Adapted from Elev8Ai-15/elev8-talk components/TalkButton.tsx at 340a097.
 // Single microphone, no campaign metadata, lead capture or sales dispatch.
 import type { Turn } from '@/domain/interview'
-import type { LocalAudioTrack, Room } from 'livekit-client'
+import type { LocalAudioTrack, RemoteTrack, Room } from 'livekit-client'
 export type Call = {
   stop: () => void
   mute: (value: boolean) => Promise<void>
@@ -18,16 +18,17 @@ export function liveCall(sink: Sink, sdk = () => import('livekit-client')): Call
     mic: LocalAudioTrack | undefined,
     closed = false,
     answered = false
-  const audioEls = new Map<string, HTMLAudioElement>(),
+  const audioEls = new Map<RemoteTrack, HTMLAudioElement>(),
     controller = new AbortController()
   let timeout: ReturnType<typeof setTimeout>
-  function remove(id: string) {
-    const audio = audioEls.get(id)
+  function remove(track: RemoteTrack) {
+    const audio = audioEls.get(track)
     if (!audio) return
+    track.detach?.(audio)
     audio.pause()
     audio.srcObject = null
     audio.remove()
-    audioEls.delete(id)
+    audioEls.delete(track)
   }
   const stop = () => {
     if (closed) return
@@ -77,21 +78,23 @@ export function liveCall(sink: Sink, sdk = () => import('livekit-client')): Call
       if (!res.ok) return fail(data.error || 'Could not connect. Try the guided interview.')
       const r = (room = new Room({ adaptiveStream: false, dynacast: true }))
       r.on(RoomEvent.TrackSubscribed, (track) => {
-        if (track.kind !== Track.Kind.Audio || closed) return
+        if (track.kind !== Track.Kind.Audio || closed || audioEls.has(track)) return
+        // A reconnection can replace the track object while retaining its SID.
+        // Ignore a late unsubscribe for the previous object.
+        for (const prior of audioEls.keys()) if (track.sid && prior.sid === track.sid) remove(prior)
         answered = true
         clearTimeout(timeout)
         const el = track.attach() as HTMLAudioElement
         el.autoplay = true
         document.body.appendChild(el)
-        audioEls.set(track.sid || el.id, el)
+        audioEls.set(track, el)
         void el.play().catch(() => {
-          if (!closed) sink.blocked(true)
+          if (!closed && audioEls.get(track) === el) sink.blocked(true)
         })
         sink.state('Connected')
       })
       r.on(RoomEvent.TrackUnsubscribed, (track) => {
-        if (track.sid) remove(track.sid)
-        track.detach().forEach((el) => el.remove())
+        remove(track)
       })
       function caption(identity: string, id: string, t: string, final: boolean) {
         const clean = t
