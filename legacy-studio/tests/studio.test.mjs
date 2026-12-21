@@ -1209,7 +1209,7 @@ test('Conflicting observations leave package, license and ledger unchanged', asy
 })
 test('Every write path enforces the same transport rules and byte limits without relying on Content-Length', async () => {
   const { readAction } = await import('../app/api/request.ts')
-  for (const intent of ['studio', 'revenue', 'partners', 'call']) {
+  for (const intent of ['studio', 'revenue', 'partners', 'access', 'call']) {
     const make = (body, headers = {}) =>
       new Request('https://studio.example.org/api', {
         method: 'POST',
@@ -1625,4 +1625,213 @@ test('Ledger checks detect orphaned royalties and duplicate transfers independen
   assert(ledgerIssues(s, o, 2500).includes('Unexpected or duplicate distribution'))
   s.credits = s.credits.filter((c) => c.id !== run.id)
   assert(ledgerIssues(s, o, 2500).includes('Credit and review disagree'))
+})
+
+import { enroll } from '../domain/access-store.ts'
+
+const registration = (role = 'customer') => ({
+  type: 'apply',
+  role,
+  name: role === 'customer' ? 'Alex West' : 'Sam Green',
+  focus: 'Packaging quality and shift handovers',
+  confirm: true,
+})
+const action10 = (type, args = {}) => ({ type, confirm: true, ...args })
+const decision10 = (id, approve = true) =>
+  action10('decide', { id, approve, note: 'Role and scope checked.' })
+async function enrollmentDesk(
+  t,
+  env = {},
+  request = () => {
+    throw Error('Provider call unexpected')
+  },
+) {
+  const db = await dbTest(t)
+  const mode = 'personal'
+  const orgId = (
+    await partners(
+      db,
+      actor,
+      { mode, version: 0, cmd: { type: 'create', name: 'River Mills' } },
+      now,
+    )
+  ).view.id
+  const run = async (user, scope, cmd, at = now) => {
+    const version = (await load(db, partition(actor.userId, mode))).version
+    return enroll(db, user, { mode, ...scope, cmd, version }, env, at, request)
+  }
+  const admin = (cmd) => run(actor, { orgId }, cmd)
+  const code = (await admin(action10('open'))).view.gate.code
+  const signup = async (user, role) =>
+    (await run(user, { code }, registration(role))).view.application.id
+  return { db, orgId, run, admin, code, signup, mode }
+}
+
+test('Registration links expire, rotate and close without granting a reader seat or exposing other applicants', async (t) => {
+  const { db, orgId, run, admin, code, signup, mode } = await enrollmentDesk(t)
+  await assert.rejects(run(actor, { code }))
+  await assert.rejects(run(reader, { code }, undefined, now + 7 * day))
+  await assert.rejects(run(reader, { code, as: 'customer' }))
+  await assert.rejects(run(reader, { code, orgId }))
+  await assert.rejects(run(reader, { code }, { ...registration(), email: other.email }))
+  await assert.rejects(run(reader, { code }, registration('reviewer')))
+  const entry = await signup(reader)
+  await assert.rejects(signup(reader))
+  const guest = await run(other, { code })
+  assert(!JSON.stringify(guest).includes(reader.email))
+  assert(!guest.view.gate && !guest.view.rows)
+  await assert.rejects(run(other, { entry }))
+  await assert.rejects(run({ ...reader, userId: 'imposter' }, { entry }))
+  await assert.rejects(run({ ...reader, email: 'changed@example.org' }, { entry }))
+  await assert.rejects(run(reader, { entry }, decision10(entry)))
+  await assert.rejects(run(reader, { entry }, action10('activate')))
+  assert.equal((await partners(db, reader, { mode }, now)).list.length, 0)
+  const next = (await admin(action10('open'))).view.gate.code
+  await assert.rejects(run(other, { code }))
+  assert.equal((await run(other, { code: next })).view.name, 'River Mills')
+  await admin(action10('close'))
+  await assert.rejects(run(other, { code: next }))
+  assert.equal((await run(reader, { entry })).view.application.status, 'Pending')
+  assert.deepEqual((await run(reader, {})).applications, [{ id: entry, name: 'River Mills' }])
+  await admin(decision10(entry, false))
+  await assert.rejects(run(reader, { entry }, action10('activate')))
+  await apply(db, actor, mode, (await admin()).version, { type: 'clear', confirm: 'CLEAR' })
+  assert.deepEqual((await run(reader, {})).applications, [])
+  await assert.rejects(run(reader, { entry }))
+})
+
+test('Approval, activation, concurrent actions and removal keep application and reader access consistent', async (t) => {
+  const { db, orgId, run, admin, signup, mode } = await enrollmentDesk(t)
+  const entry = await signup(reader)
+  const body = { orgId, mode, version: (await admin()).version, cmd: decision10(entry) }
+  const results = await Promise.allSettled([
+    enroll(db, actor, body, {}, now),
+    enroll(db, actor, body, {}, now),
+  ])
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1)
+  assert.equal((await partners(db, reader, { mode }, now)).list.length, 0)
+  const view = (await run(reader, { entry }, action10('activate'))).view
+  assert(view.application.member)
+  await assert.rejects(run(reader, { entry }, action10('activate')))
+  const seat = (await partners(db, reader, { mode, orgId }, now)).view
+  assert.equal(seat.role, 'reader')
+  assert.deepEqual(seat.log, [])
+  assert(!JSON.stringify(seat).includes('Role and scope checked.'))
+  assert.equal((await revenue(db, reader, { mode })).reports.length, 0)
+  await admin(action10('revoke', { id: entry }))
+  await assert.rejects(partners(db, reader, { mode, orgId }, now))
+  assert.equal((await run(reader, { entry })).view.application.status, 'Revoked')
+  const id = await signup(other)
+  await admin(decision10(id))
+  const member = (await run(other, { entry: id }, action10('activate'))).view.application.member
+  await partners(
+    db,
+    actor,
+    { mode, orgId, cmd: { type: 'remove', id: member }, version: (await admin()).version },
+    now,
+  )
+  assert.equal((await run(other, { entry: id })).view.application.status, 'Revoked')
+})
+
+test('Contributors can revise an outline only after feedback, without case, billing or member access', async (t) => {
+  const { db, orgId, run, admin, signup, mode } = await enrollmentDesk(t)
+  const entry = await signup(other, 'contributor')
+  const submit = action10('pitch', {
+    title: 'A missed handoff',
+    summary: 'Compare two shifts using redacted records.',
+  })
+  const mine = (cmd) => run(other, { entry }, cmd)
+  await assert.rejects(mine(submit))
+  await admin(decision10(entry))
+  await assert.rejects(mine(action10('activate')))
+  await mine(submit)
+  await assert.rejects(mine(submit))
+  await assert.rejects(partners(db, other, { mode, orgId }, now))
+  assert.equal((await revenue(db, other, { mode })).reports.length, 0)
+  const review = (accept) =>
+    action10('review', { id: entry, accept, note: 'Check the handoff timing.' })
+  await assert.rejects(mine(review(true)))
+  await admin(review(false))
+  assert.equal((await mine()).view.application.pitch.state, 'Changes requested')
+  await mine({ ...submit, title: 'Timing the handoff' })
+  await admin(review(true))
+  await assert.rejects(mine(submit))
+  assert.equal((await load(db, partition(actor.userId, mode))).data.cases.length, 0)
+  await partners(
+    db,
+    actor,
+    { mode, orgId, cmd: { type: 'pause', paused: true }, version: (await admin()).version },
+    now,
+  )
+  await assert.rejects(mine(submit))
+  await mine(action10('withdraw'))
+  const row = (await admin()).view.rows[0]
+  assert(!row.pitch && !row.focus && row.status === 'Withdrawn')
+})
+
+test('Stripe sandbox onboarding isolates the assigned destination, validates hosted links and confirms status only by provider read', async (t) => {
+  const env = { ...stripeFixture, WEBUME_TEST_CONNECT: 'enabled' }
+  const calls = []
+  const { fixtures } = paymentSetup()
+  const account = {
+    ...fixtures['accounts/acct_fixture'],
+    type: 'express',
+    country: 'US',
+    id: 'acct_new',
+    email: 'hidden@example.org',
+  }
+  let link = 'https://wrong.example.org/setup'
+  const stub = async (url, opt) => {
+    const path = url.split('/v1/')[1]
+    calls.push({ path, body: new URLSearchParams(opt.body), key: opt.headers['Idempotency-Key'] })
+    const responses = {
+      balance: { object: 'balance', livemode: false, available: [{ amount: 1234567 }] },
+      accounts: account,
+      account_links: { object: 'account_link', expires_at: now / 1000 + 90, url: link },
+      'accounts/acct_new': account,
+    }
+    assert(responses[path], path)
+    return Response.json(responses[path])
+  }
+  const { db, run, admin, signup, mode } = await enrollmentDesk(t, env, stub)
+  const entry = await signup(other, 'contributor')
+  const mine = (type) => run(other, { entry }, action10(type))
+  await assert.rejects(mine('connect'))
+  await admin(decision10(entry))
+  await assert.rejects(mine('probe'))
+  await assert.rejects(admin(action10('connect')))
+  env.WEBUME_TEST_CONNECT = 'off'
+  await assert.rejects(mine('connect'))
+  env.WEBUME_TEST_CONNECT = 'enabled'
+  assert.equal(calls.length, 0)
+  assert(!JSON.stringify(await admin(action10('probe'))).includes('1234567'))
+  const created = await mine('connect')
+  assert.equal(created.view.application.linked, true)
+  assert.equal(calls.at(-1).body.has('email'), false)
+  assert.equal(calls.at(-1).key, 'webume-v1-enroll-' + entry)
+  await assert.rejects(mine('connect'))
+  await assert.rejects(mine('link'))
+  link = 'https://connect.stripe.com/setup/c/fixture'
+  const result = await mine('link')
+  assert.equal(result.redirect, link)
+  assert.equal(result.view.application.verification, undefined)
+  assert.equal(calls.at(-1).body.get('account'), 'acct_new')
+  assert.equal(
+    calls.at(-1).body.get('return_url'),
+    env.WEBUME_BILLING_ORIGIN + '/access?entry=' + entry + '&flow=return',
+  )
+  assert(!JSON.stringify((await load(db, partition(actor.userId, mode))).data).includes(link))
+  account.payouts_enabled = false
+  const checked = await mine('verify')
+  assert.equal(checked.view.application.verification.payouts, false)
+  assert(!JSON.stringify(checked).includes('hidden@example.org'))
+  assert(!JSON.stringify(checked).includes('acct_new'))
+  account.payouts_enabled = true
+  assert.equal(ready((await mine('verify')).view.application.verification), true)
+  assert.equal(env.STRIPE_TEST_DESTINATION, 'acct_fixture')
+  await admin(action10('revoke', { id: entry }))
+  const n = calls.length
+  await assert.rejects(mine('link'))
+  await assert.rejects(mine('verify'))
+  assert.equal(calls.length, n)
 })

@@ -20,6 +20,7 @@ import {
   BriefcaseBusiness,
   BookOpenCheck,
   Store,
+  Users,
 } from 'lucide-react'
 import {
   empty,
@@ -385,6 +386,14 @@ export default function Home() {
                     <small>Packages, payments and royalties.</small>
                   </span>
                   <span>Open revenue</span>
+                </a>
+                <a href={'/access?mode=' + mode} className="story-banner access-banner">
+                  <Users aria-hidden="true" size={22} />
+                  <span>
+                    <b>Pilot access</b>
+                    <small>Register customers, review contributors and manage access.</small>
+                  </span>
+                  <span>Open access desk</span>
                 </a>
               </div>
               <div className="split overview">

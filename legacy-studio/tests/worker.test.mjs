@@ -72,6 +72,28 @@ test('compiled Worker enforces the request boundary and persists a sample throug
     (await finance({ ...mode, version: 88, cmd: { type: 'invoice', plan: 'pilot' } })).status,
     409,
   )
+  const registration = async (body, who = identity, headers = {}) =>
+    mf.dispatchFetch('http://localhost/api/access', {
+      method: 'POST',
+      headers: {
+        ...who,
+        'Content-Type': 'application/json',
+        'X-Webume-Action': 'access',
+        ...headers,
+      },
+      body: JSON.stringify(body),
+    })
+  assert.equal((await registration(mode, {})).status, 401)
+  assert.equal(
+    (await registration(mode, identity, { origin: 'https://other.example.org' })).status,
+    403,
+  )
+  assert.equal((await registration(mode, identity, { 'X-Webume-Action': 'studio' })).status, 403)
+  assert.equal((await registration({ ...mode, as: 'customer' })).status, 400)
+  assert.equal((await registration({ ...mode, owner: 'foreign' })).status, 400)
+  const access = await registration(mode)
+  assert.equal(access.headers.get('cache-control'), 'private, no-store')
+  assert.equal((await access.json()).sandbox, false)
   const ledger = await finance(mode)
   assert.equal(ledger.headers.get('cache-control'), 'private, no-store')
   assert.equal((await ledger.json()).provider.checkout, false)

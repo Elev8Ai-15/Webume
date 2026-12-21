@@ -1329,3 +1329,5 @@ dialog .error {
 
 .webume-logo {display:inline-block;flex:none;width:40px;aspect-ratio:1;background:url(/favicon.svg) center/contain no-repeat}
 .story-byline .webume-logo {width:28px}
+
+.studio-hubs .access-banner { grid-column: 1 / -1; }

@@ -25,6 +25,8 @@ All amounts use integer USD cents. Gross is the original sum collected. Balance 
 
 ## Stripe test adapter
 
+See [Pilot access](PILOT-ACCESS.md) for connection checks and optional US Express test onboarding. The test accounts created there are separate from the single royalty destination below.
+
 The owner’s personal mode supports server-created Stripe Checkout sessions and a single configured Stripe Connect test destination. Configure the following only through trusted server-side settings.
 
 - STRIPE_TEST_SECRET_KEY must be a Stripe sandbox secret key. Live key prefixes are rejected.

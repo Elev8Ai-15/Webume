@@ -309,6 +309,11 @@ export default function Dashboard() {
                 Marketplace requests
               </a>
             )}
+            {r && (
+              <a className="link" href={'/access?mode=' + mode + '&org=' + r.id}>
+                Pilot access
+              </a>
+            )}
             <a className="link" href={desk}>
               <Building2 />
               Organization desk

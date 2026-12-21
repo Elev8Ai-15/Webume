@@ -15,6 +15,7 @@ import {
 } from './billing.ts'
 import type { Organization } from './partners.ts'
 export type TestSettings = {
+  WEBUME_TEST_CONNECT?: string
   STRIPE_TEST_SECRET_KEY?: string
   STRIPE_TEST_OWNER_ID?: string
   WEBUME_TEST_RECONCILE?: string
@@ -96,7 +97,7 @@ function safeId(s: string | undefined | null, prefix: string) {
   check(s && s.startsWith(prefix) && /^[a-zA-Z0-9_]+$/.test(s), 'Invalid Stripe test reference.')
   return s
 }
-function client(env: TestSettings, request: typeof fetch) {
+export function stripeClient(env: TestSettings, request: typeof fetch) {
   return async <T>(
     path: string,
     schema: z.ZodType<T>,
@@ -137,7 +138,7 @@ export async function inspectRecipient(
 ): Promise<RecipientCheck> {
   check(access(env, userId).connect, 'A test destination is required for this owner.')
   const destination = env.STRIPE_TEST_DESTINATION!
-  const result = await client(env, request)(
+  const result = await stripeClient(env, request)(
     'accounts/' + safeId(destination, 'acct_'),
     z.object({
       id: z.string(),
@@ -178,7 +179,7 @@ export async function stripeAction(
 ) {
   const enabled = access(env, userId)
   check(enabled.checkout && 'id' in a, 'Stripe test checkout is not connected for this owner.')
-  const api = client(env, request)
+  const api = stripeClient(env, request)
   const bills = o.billing?.bills ?? []
   const run = o.runs.find((r) => r.id === a.id)
   const b = bills.find((v) => v.id === (a.type === 'distribute' ? run?.bill : a.id))

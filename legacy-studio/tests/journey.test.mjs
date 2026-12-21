@@ -93,6 +93,7 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   const { createRoot } = await import('react-dom/client')
   const Home = (await import('../app/page.tsx')).default
   const Room = (await import('../app/interview/room.tsx')).default
+  const Access = (await import('../app/access/desk.tsx')).default
   const Dashboard = (await import('../app/revenue/dashboard.tsx')).default
   const Market = (await import('../app/marketplace/storefront.tsx')).default
   const Hub = (await import('../app/partners/hub.tsx')).default
@@ -119,17 +120,19 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
     root = createRoot(one('#root'))
     root.render(
       React.createElement(
-        path.startsWith('/marketplace')
-          ? Market
-          : path.startsWith('/revenue')
-            ? Dashboard
-            : path.startsWith('/partners')
-              ? Hub
-              : path.startsWith('/interview')
-                ? Room
-                : path.startsWith('/stories')
-                  ? Stories
-                  : Home,
+        path.startsWith('/access')
+          ? Access
+          : path.startsWith('/marketplace')
+            ? Market
+            : path.startsWith('/revenue')
+              ? Dashboard
+              : path.startsWith('/partners')
+                ? Hub
+                : path.startsWith('/interview')
+                  ? Room
+                  : path.startsWith('/stories')
+                    ? Stories
+                    : Home,
       ),
     )
     await settle()
@@ -1023,6 +1026,74 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   await mount('/marketplace')
   has('Manage listings')
   assert(!text(document.body).includes('Seam splits on different lines'))
+  await mount('/access')
+  await click('Open registration')
+  const url = field('Registration link').value.replace('http://localhost', '')
+  assert.match(url, /^\/access#join=/)
+  const ownerPath = '/access?org=' + field('Pilot organization').value
+  actor = 'visitor'
+  await mount(url)
+  has('Customer registration')
+  await fill({ 'Display name': 'Jan Rivers', 'Area of interest': 'Historic process controls' })
+  await check()
+  await click('Submit request')
+  has('Pending')
+  const myRequest = location.pathname + location.search
+  assert.match(myRequest, /^\/access\?entry=/)
+  actor = 'owner'
+  await mount(ownerPath)
+  has('Jan Rivers')
+  await set('Decision note', 'Scope confirmed for trial.')
+  await click('Approve request')
+  has('Approved')
+  await click('Close registration')
+  await click('Confirm closure')
+  actor = 'visitor'
+  await mount('/access')
+  assert(one('a[href="' + myRequest + '"]'))
+  await mount(myRequest)
+  await click('Activate reader access')
+  has('Reader access active')
+  const readerPath = one('a[href^="/partners?mode=personal&org="]').getAttribute('href')
+  await mount(readerPath)
+  assert(!btn('Members'))
+  await mount(myRequest)
+  await click('Withdraw application')
+  await click('Confirm withdrawal')
+  has('Withdrawn')
+  actor = 'owner'
+  const pilot = '/access?mode=sample&org=harbor'
+  await mount(pilot)
+  await click('Open registration')
+  await click('Simulate connection')
+  has('Connection check passed')
+  await mount(pilot + '&as=contributor')
+  await check()
+  await click('Submit request')
+  has('Pending')
+  await mount(pilot)
+  await set('Decision note', 'Ready for the sample contribution.')
+  await click('Approve request')
+  await mount(pilot + '&as=contributor')
+  await check()
+  await click('Submit outline')
+  await click('Simulate account check')
+  has('Test checks passed')
+  await mount(pilot)
+  await set('Outline feedback', 'Clarify the time window.')
+  await click('Request changes')
+  await mount(pilot + '&as=contributor')
+  has('Clarify the time window.')
+  await set('Redacted summary', 'The overlap lasted 20 minutes and caused a duplicate count.')
+  await check()
+  await click('Resubmit outline')
+  await mount(pilot)
+  await set('Outline feedback', 'Redacted outline accepted.')
+  await click('Accept outline')
+  has('Accepted')
+  await click('Revoke access')
+  await click('Confirm revocation')
+  has('Revoked')
   console.log(
     'Total labels',
     buttons.size,

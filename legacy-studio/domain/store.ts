@@ -109,6 +109,36 @@ export async function commit(
   }
   if (cmd.type === 'partners' && JSON.parse(space)[1] === 'personal') {
     const target = 'org:' + cmd.org.id
+    // Keep registration and per-account return links in the same transaction as the team.
+    if (cmd.action === 'access.open' || cmd.action === 'access.close') {
+      const gate = cmd.org.enrollment?.gate
+      const link = 'pilot:' + cmd.org.id
+      statements.push(q('DELETE FROM invites WHERE space=? AND target=?', space, link))
+      if (gate)
+        statements.push(
+          q(
+            'INSERT INTO invites(token,space,target,recipient,expires) VALUES(?,?,?,?,?)',
+            'gate-' + gate.code,
+            space,
+            link,
+            'pilot',
+            gate.expires,
+          ),
+        )
+    }
+    if (cmd.action === 'access.apply') {
+      const a = cmd.org.enrollment!.applications[0]
+      statements.push(
+        q(
+          'INSERT INTO invites(token,space,target,recipient,expires) VALUES(?,?,?,?,?)',
+          'entry-' + a.id,
+          space,
+          'application:' + cmd.org.id,
+          'account:' + a.user,
+          Number.MAX_SAFE_INTEGER,
+        ),
+      )
+    }
     if (cmd.invalidate)
       statements.push(q('DELETE FROM invites WHERE space=? AND target=?', space, cmd.invalidate))
     if (['invite', 'join', 'remove'].includes(cmd.action)) {
@@ -175,7 +205,7 @@ export async function assigned(db: D1Database, actor: Actor, token: string, cmd?
   const p = await db.prepare('SELECT * FROM invites WHERE token=?').bind(token).first<Permit>()
   check(
     p &&
-      !p.target.startsWith('org:') &&
+      !p.target.includes(':') &&
       p.expires > Date.now() &&
       p.recipient === actor.email.toLowerCase() &&
       p.space !== partition(actor.userId, 'personal'),

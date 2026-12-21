@@ -1,3 +1,4 @@
+import type { Enrollment } from './access.ts'
 import { eligible, inspect, qualified, norm } from './licenses.ts'
 export { eligible } from './licenses.ts'
 import { pilotActions, pilotView, reportChange, type PilotReport } from './pilot.ts'
@@ -119,6 +120,7 @@ type Trial = {
   score?: Ticket['score']
 }
 export type Organization = {
+  enrollment?: Enrollment
   scope?: string
   billing?: Account
   orders?: Order[]
@@ -227,6 +229,9 @@ export function change(
       )
       check(
         a.email !== user.email.toLowerCase() &&
+          !o.enrollment?.applications.some(
+            (x) => x.email === a.email && ['Pending', 'Approved'].includes(x.status),
+          ) &&
           !o.members.some((v) => v.email === a.email && (!v.removed || v.role !== a.role)),
         'Use another account. Each member has one role.',
       )
@@ -239,7 +244,12 @@ export function change(
         'Invitation unavailable.',
       )
       check(
-        !o.members.some((v) => v.account === user.userId && (!v.removed || v.role !== m.role)),
+        !o.enrollment?.applications.some(
+          (x) =>
+            x.user === user.userId &&
+            ['Pending', 'Approved'].includes(x.status) &&
+            (x.role !== 'customer' || x.email !== m.email || m.role !== 'reader'),
+        ) && !o.members.some((v) => v.account === user.userId && (!v.removed || v.role !== m.role)),
         'Use a separate account for each role.',
       )
       m.joined = now
@@ -253,6 +263,11 @@ export function change(
       check(v, 'Choose a current member.')
       if (a.type === 'remove') {
         v.removed = now
+        const admission = o.enrollment?.applications.find((x) => x.member === v.id)
+        if (admission) {
+          admission.status = 'Revoked'
+          admission.decided = now
+        }
         delete v.report
         log('Removed ' + v.email)
       } else {
