@@ -76,6 +76,10 @@ export async function revenue(
     reports: portfolio(data, now),
     selected: o?.id,
     checkout,
+    contributorTransfers:
+      mode === 'personal' &&
+      env.WEBUME_TEST_CONNECT === 'enabled' &&
+      access(env, actor.userId).checkout,
     provider: mode === 'sample' ? { checkout: false, connect: false } : access(env, actor.userId),
   }
 }

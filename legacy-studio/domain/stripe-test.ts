@@ -1,3 +1,4 @@
+import { payee, routed } from './contributions.ts'
 import { ready, type RecipientCheck } from './operations.ts'
 import { z } from 'zod'
 import { check, Problem } from './studio.ts'
@@ -379,8 +380,16 @@ export async function stripeAction(
     return
   }
   if (a.type === 'distribute') {
+    const by = payee(o, a.id)
+    const destination = by ? by.destination : env.STRIPE_TEST_DESTINATION
     check(
-      enabled.connect &&
+      (by
+        ? env.WEBUME_TEST_CONNECT === 'enabled' &&
+          destination !== env.STRIPE_TEST_DESTINATION &&
+          routed(by, false)
+        : enabled.connect) &&
+        destination &&
+        /^acct_[a-zA-Z0-9]+$/.test(destination) &&
         !o.paused &&
         b.paid &&
         !held(b) &&
@@ -399,8 +408,14 @@ export async function stripeAction(
       z.object({ has_more: z.literal(false), data: z.array(transferSchema).max(1) }),
     )
     if (!lookup.data[0]) {
-      const result = await inspectRecipient(env, userId, now, request)
-      o.billing!.recipient = result
+      const result = await inspectRecipient(
+        { ...env, STRIPE_TEST_DESTINATION: destination },
+        userId,
+        now,
+        request,
+      )
+      if (by) by.verification = result
+      else o.billing!.recipient = result
       if (!ready(result)) {
         book(o, now, 'Test destination needs review · ' + numberOf(b))
         return
@@ -414,7 +429,7 @@ export async function stripeAction(
         {
           amount: String(royalty),
           currency: 'usd',
-          destination: env.STRIPE_TEST_DESTINATION!,
+          destination,
           source_transaction: b.charge!,
           transfer_group: group,
         },
@@ -422,7 +437,7 @@ export async function stripeAction(
       ))
     check(
       t.amount === royalty &&
-        t.destination === env.STRIPE_TEST_DESTINATION &&
+        t.destination === destination &&
         t.source_transaction === b.charge &&
         t.transfer_group === group,
       'Test transfer needs reconciliation.',

@@ -19,20 +19,20 @@ Resetting Sample from the studio deletes all sample edits, including the rehears
 | Pilot | $500 | 5 | 30 days |
 | Team | $900 | 12 | Monthly |
 
-Both are unvalidated proposals. Each confirmed matched ticket funds a $25 test royalty for the case author. The owner represents a single contributor. An approved license and current reviewer qualification remain necessary. Each organization has its own allowance across licenses. Opening the first invoice pauses new comparisons until payment or void. Without a package, existing organizations can rehearse as before. No past uses are billed retroactively. A rejected answer still consumes the matched clue. No match consumes zero. Expired packages cannot start new uses. A final previously authorized ticket can finish if the license is still valid and the payment is in good standing.
+Both are unvalidated proposals. Each confirmed matched ticket funds a $25 test royalty for the case author. Owner cases and [organization contributions](CONTRIBUTIONS.md) have separate credit records and test recipients. An approved license and current reviewer qualification remain necessary. Each organization has its own allowance across licenses. Opening the first invoice pauses new comparisons until payment or void. Without a package, existing organizations can rehearse as before. No past uses are billed retroactively. A rejected answer still consumes the matched clue. No match consumes zero. Expired packages cannot start new uses. A final previously authorized ticket can finish if the license is still valid and the payment is in good standing.
 
 All amounts use integer USD cents. Gross is the original sum collected. Balance subtracts refunds, distributed royalties and ready royalties. Holds and prior distributions requiring review are shown separately. The displayed balance is a test cash calculation, not profit or recognized revenue. Monthly recurring totals exclude stopped, refunded, disputed and expired subscriptions. Sample renewals are manual once the term expires. This build has no automatic invoice delivery.
 
 ## Stripe test adapter
 
-See [Pilot access](PILOT-ACCESS.md) for connection checks and optional US Express test onboarding. The test accounts created there are separate from the single royalty destination below.
+See [Pilot access](PILOT-ACCESS.md) for connection checks and optional US Express test onboarding. Each contributor’s test account is assigned to their own application and needs verification before distribution.
 
-The owner’s personal mode supports server-created Stripe Checkout sessions and a single configured Stripe Connect test destination. Configure the following only through trusted server-side settings.
+The owner’s personal mode supports server-created Stripe Checkout sessions and separate test transfers for owner and contributor cases. Configure the following only through trusted server-side settings.
 
 - STRIPE_TEST_SECRET_KEY must be a Stripe sandbox secret key. Live key prefixes are rejected.
 - STRIPE_TEST_OWNER_ID is the hosted, authenticated subject allowed to operate the sandbox.
 - WEBUME_BILLING_ORIGIN is the exact HTTPS application origin, without a path or trailing slash.
-- STRIPE_TEST_DESTINATION is optional. It is the connected test account for this single contributor. Without it, transfers stay disabled.
+- STRIPE_TEST_DESTINATION is optional. It enables test transfers for the owner’s cases only. A contributor requires WEBUME_TEST_CONNECT=enabled and their own verified test destination. The owner’s account cannot be substituted.
 
 Never commit values. Use fictional customer details and Stripe test data only. Set up and verify the test destination separately. Creating a local test invoice does not call Stripe. Use **Open Stripe test checkout** to initiate a hosted payment. After return, choose **Refresh Stripe status**. An arbitrary success URL cannot grant access. The server checks the stored session, invoice, reference, payment status, currency, amount and charge. It refreshes refunds and disputes on demand. New uses require the last test verification within 24 hours. Recheck before each distribution. A source charge and per-ticket transfer group support retry checks. Stripe test transfers move simulated balances between Stripe accounts. There is no bank payout.
 

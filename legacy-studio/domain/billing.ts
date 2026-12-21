@@ -1,3 +1,4 @@
+import { author, orgCases, payee, routed } from './contributions.ts'
 import { checks, ledgerIssues, setup, type RecipientCheck } from './operations.ts'
 import { z } from 'zod'
 import { check, type Mode, type Studio } from './studio.ts'
@@ -156,6 +157,7 @@ export function recordDistribution(o: Organization, run: string, ref: string, no
       b?.paid &&
       !held(b) &&
       r?.score?.accept &&
+      routed(payee(o, run), b.provider === 'sample') &&
       !o.billing!.distributions.some((d) => d.run === run),
     'Royalty is unavailable, on hold or already distributed.',
   )
@@ -305,16 +307,27 @@ export function report(s: Studio, o: Organization, now: number) {
     if (!r.bill || !r.score?.accept) return []
     const b = account.bills.find((v) => v.id === r.bill)
     const g = o.grants.find((v) => v.id === r.grant)
-    const credit = s.credits.find((v) => v.id === r.id)
+    const by = author(o, g?.source)
+    const credit = (by?.vault ?? s).credits.find((v) => v.id === r.id)
     if (!b?.paid || !g || !credit || credit.source !== g.source) return []
     const d = account.distributions.find((v) => v.run === r.id)
-    const status = held(b) ? (d ? 'Review recovery' : 'On hold') : d ? 'Distributed' : 'Ready'
+    const status = held(b)
+      ? d
+        ? 'Review recovery'
+        : 'On hold'
+      : d
+        ? 'Distributed'
+        : !routed(by, b.provider === 'sample') || (by && o.paused)
+          ? 'On hold'
+          : 'Ready'
     return [
       {
         run: r.id,
         ticket: r.ticket,
         invoice: numberOf(b),
-        source: s.cases.find((c) => c.id === g.source)?.title ?? 'Archived source',
+        contributor: by?.name,
+        beneficiary: by?.id,
+        source: orgCases(s, o).find((c) => c.id === g.source)?.title ?? 'Archived source',
         revision: g.revision,
         earned: r.score.at,
         status,

@@ -1,4 +1,5 @@
 'use client'
+import { RecordCard } from './vault'
 import { useState } from 'react'
 import {
   Check,
@@ -18,7 +19,20 @@ type Owner = Extract<AccessView, { kind: 'admin' }>
 type Item = Owner['rows'][number]
 const pending = (r: Item) => r.status === 'Pending' || r.pitch?.state === 'Submitted'
 
-function Review({ r, submit, paused }: { r: Item; submit: Submit; paused: boolean }) {
+const needsOwner = (r: Item) =>
+  pending(r) || (r.release?.current.status === 'In review' && !r.release.requested)
+
+function Review({
+  r,
+  submit,
+  paused,
+  desk,
+}: {
+  r: Item
+  submit: Submit
+  paused: boolean
+  desk: string
+}) {
   const pitch = r.pitch?.state === 'Submitted'
   return (
     <article className="gate-row stack">
@@ -44,6 +58,7 @@ function Review({ r, submit, paused }: { r: Item; submit: Submit; paused: boolea
           {r.pitch.note && <small>Feedback · {r.pitch.note}</small>}
         </div>
       )}
+      {r.release && <RecordCard record={r.release} desk={desk} />}
       {r.verification && (
         <small>
           Test destination · {ready(r.verification) ? 'Checks passed' : 'Needs attention'}
@@ -120,8 +135,10 @@ export function Admin({
   const link = !demo && v.open && v.gate ? location.origin + '/access#join=' + v.gate.code : ''
   const mode = demo ? 'sample' : 'personal'
   const rows = v.rows
-    .filter((x) => filter === 'All' || (filter === 'To review' ? pending(x) : x.status === filter))
-    .sort((a, b) => Number(pending(b)) - Number(pending(a)))
+    .filter(
+      (x) => filter === 'All' || (filter === 'To review' ? needsOwner(x) : x.status === filter),
+    )
+    .sort((a, b) => Number(needsOwner(b)) - Number(needsOwner(a)))
   return (
     <>
       <section className="gate-hero">
@@ -213,7 +230,13 @@ export function Admin({
             </div>
           )}
           {rows.map((row) => (
-            <Review key={row.id} r={row} paused={v.paused} submit={submit} />
+            <Review
+              desk={'/partners?mode=' + mode + '&org=' + v.id}
+              key={row.id}
+              r={row}
+              paused={v.paused}
+              submit={submit}
+            />
           ))}
         </section>
         <aside className="stack">
@@ -221,7 +244,7 @@ export function Admin({
             <h3>Participation</h3>
             {(
               [
-                ['To review', v.rows.filter(pending).length],
+                ['To review', v.rows.filter(needsOwner).length],
                 ['Active readers', v.rows.filter((r) => r.member).length],
                 [
                   'Approved contributors',

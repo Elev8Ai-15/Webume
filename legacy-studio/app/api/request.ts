@@ -4,7 +4,7 @@ const limits: Record<Intent, number> = {
   studio: 1500000,
   partners: 16000,
   revenue: 3000,
-  access: 6000,
+  access: 18000,
   call: 256,
 }
 export class RequestProblem extends Error {

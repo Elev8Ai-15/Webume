@@ -1,3 +1,4 @@
+import { contribution, submitCase, retireCases, releaseView, type Vault } from './contributions.ts'
 import { z } from 'zod'
 import { change, type Organization } from './partners.ts'
 import { check, type Studio } from './studio.ts'
@@ -19,6 +20,7 @@ export const enrollmentRequest = z
     version: z.number().int().nonnegative().optional(),
     cmd: z
       .discriminatedUnion('type', [
+        z.object({ type: z.literal('showcase'), confirm }).strict(),
         z.object({ type: z.literal('open'), confirm }).strict(),
         z.object({ type: z.literal('close'), confirm }).strict(),
         z
@@ -41,6 +43,15 @@ export const enrollmentRequest = z
           .strict(),
         z.object({ type: z.literal('revoke'), id, confirm }).strict(),
         z.object({ type: z.literal('withdraw'), confirm }).strict(),
+        z
+          .object({
+            type: z.literal('contribute'),
+            data: contribution,
+            consent: z.literal(true),
+            confirm,
+          })
+          .strict(),
+        z.object({ type: z.literal('retire'), confirm }).strict(),
         z.object({ type: z.literal('activate'), confirm }).strict(),
         z
           .object({
@@ -86,6 +97,7 @@ export type Application = {
     state: 'Submitted' | 'Changes requested' | 'Accepted'
     note?: string
   }
+  vault?: Vault
   destination?: string
   verification?: RecipientCheck
 }
@@ -97,7 +109,6 @@ export type Enrollment = {
 export function sampleApplicant(as: Role): Actor {
   return { userId: 'sample-' + as, email: as + '@example.org', fullName: null }
 }
-export const isCurrent = (a: Application) => a.status === 'Pending' || a.status === 'Approved'
 function effective(o: Organization, a: Application) {
   return a.member &&
     !o.members.some((m) => m.id === a.member && m.joined && !m.removed && m.account === a.user) &&
@@ -146,6 +157,7 @@ export function accessChange(
       )
     a.status = status
     a.decided = now
+    retireCases(a, now)
     delete a.pitch
     delete a.verification
     if (status === 'Withdrawn') {
@@ -156,7 +168,7 @@ export function accessChange(
     log(status + ' · ' + a.role + ' · ' + a.email)
   }
   check(
-    !o.paused || ['close', 'revoke', 'withdraw'].includes(cmd.type),
+    !o.paused || ['close', 'revoke', 'withdraw', 'retire'].includes(cmd.type),
     'This organization is paused.',
   )
   if (!visitor) {
@@ -258,7 +270,18 @@ export function accessChange(
     a.member = m.id
     return
   }
+  if (cmd.type === 'retire') {
+    check(a.role === 'contributor' && a.vault?.revisions[0]?.consent, 'No active contribution.')
+    retireCases(a, now)
+    log('Retired a contribution and ended access')
+    return
+  }
   requireContributor(o, visitor)
+  if (cmd.type === 'contribute') {
+    submitCase(a, cmd.data, now)
+    log('Submitted contribution for independent review · v' + a.vault!.revisions.length)
+    return
+  }
   if (cmd.type === 'pitch') {
     check(!a.pitch || a.pitch.state === 'Changes requested', 'The current outline is locked.')
     a.pitch = { title: cmd.title, summary: cmd.summary, at: now, state: 'Submitted' }
@@ -287,6 +310,7 @@ export function accessView(o: Organization, visitor: Actor | undefined, now: num
     decided: a.decided,
     member: effective(o, a) === 'Approved' ? a.member : undefined,
     pitch: a.pitch,
+    release: releaseView(o, a),
     linked: !!a.destination,
     verification: a.verification,
   })

@@ -1,3 +1,4 @@
+import { contributionDemo } from '@/domain/contribution-demo'
 import { accessChange, accessView, enrollmentRequest, sampleApplicant } from '@/domain/access'
 import { newOrg } from '@/domain/partners'
 import { sample, check, type Studio } from '@/domain/studio'
@@ -18,12 +19,13 @@ export function preview(raw: unknown) {
     }
     const s: Studio = state.data
     if (!s.organizations?.length) s.organizations = [newOrg('Harbor Packaging', true, now, true)]
-    const o = orgId ? s.organizations.find((x) => x.id === orgId) : s.organizations[0]
+    let o = orgId ? s.organizations.find((x) => x.id === orgId) : s.organizations[0]
     check(o, 'Select a sample organization.')
     const visitor = as ? sampleApplicant(as) : undefined
     if (cmd) {
       check(state.version === version, 'Refresh to try again.')
-      accessChange(s, o, visitor, cmd, now, true)
+      if (cmd.type === 'showcase' && !visitor) o = contributionDemo(s, now)
+      else accessChange(s, o, visitor, cmd, now, true)
       state.version++
       sessionStorage.setItem(key, JSON.stringify(state))
     }

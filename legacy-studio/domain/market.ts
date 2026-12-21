@@ -66,6 +66,10 @@ export function marketChange(
         !g.listing && inspect(s, o, g, now) === 'Active',
         'An active license without a listing is required.',
       )
+      check(
+        !g.source.startsWith('contrib-'),
+        'Contributor permission is limited to this team. Marketplace listing is unavailable.',
+      )
       g.marketplace = true
       g.listing = {
         id: crypto.randomUUID(),

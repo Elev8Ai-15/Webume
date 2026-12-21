@@ -3,7 +3,7 @@ import { categories } from '@/domain/market'
 import { Form, Status, type Props } from '../partners/forms'
 export function Listings({ view: v, save, demo }: Props) {
   const [editing, edit] = useState('')
-  const grants = v.grants.filter((g) => g.listing || g.status === 'Active')
+  const grants = v.grants.filter((g) => !g.contributed && (g.listing || g.status === 'Active'))
   return (
     <section className="stack">
       <div className="line">

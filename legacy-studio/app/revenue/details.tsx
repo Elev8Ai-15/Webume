@@ -230,7 +230,13 @@ export function Invoices(props: Props) {
     </section>
   )
 }
-export function Awards({ report: r, save, demo, provider }: Props) {
+export function Awards({
+  report: r,
+  save,
+  demo,
+  provider,
+  contributorTransfers,
+}: Props & { contributorTransfers: boolean }) {
   return (
     <section className="stack">
       <div className="line">
@@ -247,6 +253,8 @@ export function Awards({ report: r, save, demo, provider }: Props) {
                     'Ticket',
                     'Revision',
                     'Source',
+                    'Beneficiary',
+                    'Contributor reference',
                     'Confirmed UTC',
                     'Test USD',
                     'State',
@@ -258,6 +266,8 @@ export function Awards({ report: r, save, demo, provider }: Props) {
                     a.ticket,
                     a.revision,
                     a.source,
+                    a.contributor ?? 'Studio owner',
+                    a.beneficiary ?? '',
                     new Date(a.earned).toISOString(),
                     a.cents / 100,
                     a.status,
@@ -279,7 +289,8 @@ export function Awards({ report: r, save, demo, provider }: Props) {
       </p>
       {!demo && !provider.connect && (
         <small>
-          Stripe Connect transfers require a test destination configured for this owner.
+          Owner royalties require a configured test destination. Contributors use their own verified
+          test accounts.
         </small>
       )}
       {!r.awards.length && (
@@ -299,26 +310,34 @@ export function Awards({ report: r, save, demo, provider }: Props) {
           <div className="line">
             <h3>
               {a.source} · v{a.revision}
+              <small>
+                {a.contributor
+                  ? 'Contributor · ' + a.contributor + ' · ' + a.beneficiary?.slice(0, 8)
+                  : 'Studio owner'}
+              </small>
             </h3>
             <strong className="gold">{dollars(a.cents)}</strong>
           </div>
           {a.status === 'Ready' &&
             !r.operations.issues.length &&
             !r.paused &&
-            (demo || provider.connect) && (
+            (demo || (a.contributor ? contributorTransfers : provider.connect)) && (
               <Ask
                 label={demo ? 'Simulate distribution' : 'Transfer in Stripe test mode'}
                 button="Confirm test distribution"
                 run={() => save({ type: 'distribute', id: a.run, confirm: true })}
               />
             )}
+          {!demo && a.contributor && !contributorTransfers && (
+            <small>Contributor test transfers are disabled.</small>
+          )}
           {a.at && (
             <small>
               <Banknote size={18} /> {date(a.at)} · {a.ref}
             </small>
           )}
           {a.status === 'On hold' && (
-            <small>Payment reversed, disputed or unverified. Distribution is blocked.</small>
+            <small>Review payment and recipient checks before distribution.</small>
           )}
           {a.status === 'Review recovery' && (
             <small className="danger">

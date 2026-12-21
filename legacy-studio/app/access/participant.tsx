@@ -1,4 +1,5 @@
 'use client'
+import { RecordCard, Retire, VaultForm, Payouts } from './vault'
 import { useState } from 'react'
 import { BriefcaseBusiness, Feather, ShieldCheck, ArrowRight, FileText } from 'lucide-react'
 import { ready } from '@/domain/operations'
@@ -324,9 +325,25 @@ export function Participant({
                 </button>
               ))}
           </section>
+          {a.release && (
+            <div className="gate-columns">
+              <section className="panel pad stack">
+                <h2>Contribution vault</h2>
+                <RecordCard record={a.release} />
+                <Retire record={a.release} submit={submit} />
+              </section>
+              <Payouts record={a.release} />
+            </div>
+          )}
           {a.status === 'Approved' && !customer && !v.paused && (
             <div className="gate-columns">
-              <Outline a={a} demo={demo} submit={submit} />
+              <div className="stack">
+                {a.pitch?.state === 'Accepted' &&
+                  (!a.release || a.release.current.status === 'Returned') && (
+                    <VaultForm row={a} demo={demo} submit={submit} />
+                  )}
+                <Outline a={a} demo={demo} submit={submit} />
+              </div>
               <aside className="stack">
                 <Connect a={a} submit={submit} demo={demo} enabled={connect} />
                 <a className="link" href={'/?mode=' + mode + '#vault'}>
@@ -338,8 +355,9 @@ export function Participant({
           {a.status !== 'Withdrawn' && (
             <section className="gate-foot stack">
               <small>
-                Withdrawal ends reader access and removes the outline. The organization keeps an
-                account and activity record. A Stripe test account remains separate.
+                Withdrawal ends reader access and retires shared cases and outlines. The
+                organization keeps an account and activity record. A Stripe test account remains
+                separate.
               </small>
               <Ask
                 label="Withdraw application"

@@ -1,3 +1,4 @@
+import { contributionDemo } from './contribution-demo.ts'
 import {
   accessChange,
   accessView,
@@ -51,7 +52,7 @@ export async function enroll(
   const s = structuredClone(current.data)
   if (demo && !s.organizations.length)
     s.organizations.push(newOrg('Harbor Packaging', true, now, true))
-  const o = target ? s.organizations.find((x) => x.id === target) : s.organizations[0]
+  let o = target ? s.organizations.find((x) => x.id === target) : s.organizations[0]
   check(!target || o, 'Choose an available organization.')
   if (code)
     check(
@@ -63,11 +64,14 @@ export async function enroll(
   if (cmd) {
     check(o && target, 'Select an organization first.')
     if (cmd.type === 'apply') check(demo || code, 'Use a current registration link.')
-    if (!demo && ['connect', 'link', 'probe', 'verify'].includes(cmd.type)) {
+    if (cmd.type === 'showcase') {
+      check(demo && !visitor, 'The walkthrough is only available to sample owners.')
+      o = contributionDemo(s, now)
+    } else if (!demo && ['connect', 'link', 'probe', 'verify'].includes(cmd.type)) {
       check(JSON.stringify(s).length < 596000 && o.log.length < 798, 'Pilot storage limit reached.')
       redirect = await connectTest(o, owner, visitor, cmd, env, now, request)
     } else accessChange(s, o, visitor, cmd, now, demo)
-    if (!['revoke', 'close', 'withdraw'].includes(cmd.type))
+    if (!['revoke', 'close', 'withdraw', 'retire'].includes(cmd.type))
       check(
         JSON.stringify(s).length < 600000 && o.log.length <= 800,
         'Pilot storage limit reached.',

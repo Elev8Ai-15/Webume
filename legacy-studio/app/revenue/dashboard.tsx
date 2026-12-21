@@ -475,7 +475,13 @@ export default function Dashboard() {
                 ) : section === 'Invoices' ? (
                   <Invoices report={r} save={save} demo={demo} provider={snap.provider} />
                 ) : section === 'Royalties' ? (
-                  <Awards report={r} save={save} demo={demo} provider={snap.provider} />
+                  <Awards
+                    contributorTransfers={snap.contributorTransfers}
+                    report={r}
+                    save={save}
+                    demo={demo}
+                    provider={snap.provider}
+                  />
                 ) : (
                   <Reports reports={snap.reports} select={change} />
                 )}

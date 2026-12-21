@@ -1,3 +1,4 @@
+import { orgCases, author } from './contributions.ts'
 import type { Enrollment } from './access.ts'
 import { eligible, inspect, qualified, norm } from './licenses.ts'
 export { eligible } from './licenses.ts'
@@ -283,11 +284,13 @@ export function change(
     }
     case 'request': {
       admin()
-      const c = s.cases.find((c) => c.id === a.source)
+      const c = orgCases(s, o).find((c) => c.id === a.source)
       const expert = o.members.find((v) => v.id === a.expert)
       check(!o.paused && c && eligible(c), 'Choose an available, consented case.')
       check(
-        expert && qualified(expert, c.model, now),
+        expert &&
+          qualified(expert, c.model, now) &&
+          (!author(o, c.id) || author(o, c.id)?.user !== expert.account),
         'Select a reviewer qualified for this exact scope.',
       )
       check(
@@ -315,7 +318,7 @@ export function change(
         m?.id === g.expert && inspect(s, o, g, now) === 'Awaiting review',
         'This review is unavailable.',
       )
-      const c = s.cases.find((c) => c.id === g.source)!
+      const c = orgCases(s, o).find((c) => c.id === g.source)!
       g.decision = { accept: a.accept, note: a.note, at: now }
       if (c.status === 'In review') {
         c.status = a.accept ? 'Approved' : 'Returned'
@@ -353,7 +356,7 @@ export function change(
         'Revoked ' +
           (g.license?.agreement ?? 'review') +
           ' · ' +
-          s.cases.find((c) => c.id === g.source)?.title,
+          orgCases(s, o).find((c) => c.id === g.source)?.title,
       )
       break
     }
@@ -367,9 +370,10 @@ export function change(
       const pool = o.grants.filter(
         (g) =>
           inspect(s, o, g, now) === 'Active' &&
+          (!author(o, g.source) || !!bill) &&
           (!a.listing || g.listing?.id === a.listing) &&
           (!g.marketplace || (!!bill && !!g.listing)) &&
-          norm(s.cases.find((c) => c.id === g.source)!.model) === norm(a.model),
+          norm(orgCases(s, o).find((c) => c.id === g.source)!.model) === norm(a.model),
       )
       if (a.listing)
         check(
@@ -377,7 +381,7 @@ export function change(
           'The selected listing needs a current license and funded package.',
         )
       const hit = findMatch(
-        s.cases.filter((c) => pool.some((g) => g.source === c.id)),
+        orgCases(s, o).filter((c) => pool.some((g) => g.source === c.id)),
         a.model,
         a.query,
       )
@@ -444,7 +448,13 @@ export function change(
           at: now,
           reviewer: m.email,
         }
-        s.tickets.unshift({
+        const by = author(o, g.source)
+        check(
+          !by || (r.bill && by.status === 'Approved' && by.user !== m.account && by.vault),
+          'A funded independent review is required.',
+        )
+        const ledger = by?.vault ?? s
+        ledger.tickets.unshift({
           id: r.id,
           buyer,
           ticket: r.ticket,
@@ -457,7 +467,8 @@ export function change(
           reason: r.reason,
           score: r.score,
         })
-        if (a.accept) s.credits.unshift({ id: r.id, source: g.source, at: now, cents: royalty })
+        if (a.accept)
+          ledger.credits.unshift({ id: r.id, source: g.source, at: now, cents: royalty })
         log(
           (a.accept ? 'Confirmed · $25 simulated credit' : 'Declined · no credit') +
             ' · ' +
@@ -497,7 +508,7 @@ export function project(
     ready = !!m?.joined && !o.paused
   const grants = o.grants.flatMap((g) => {
     const status = inspect(s, o, g, now)
-    const c = s.cases.find((c) => c.id === g.source)!
+    const c = orgCases(s, o).find((c) => c.id === g.source)!
     const mine =
       ready &&
       m?.id === g.expert &&
@@ -517,6 +528,7 @@ export function project(
       {
         id: g.id,
         source: g.source,
+        contributed: !!author(o, g.source),
         title: c.title,
         model: c.model,
         revision: g.revision,
@@ -550,7 +562,7 @@ export function project(
           : r.response
             ? 'Awaiting grade'
             : 'Answer needed'
-    const c = s.cases.find((c) => c.id === g?.source)
+    const c = orgCases(s, o).find((c) => c.id === g?.source)
     return [
       {
         id: r.id,
@@ -574,7 +586,7 @@ export function project(
     ]
   })
   const sources = owner
-    ? s.cases
+    ? orgCases(s, o)
         .filter(eligible)
         .filter(
           (c) =>
@@ -588,6 +600,7 @@ export function project(
           id: c.id,
           model: c.model,
           title: c.title,
+          contributed: !!author(o, c.id),
           revision: c.version,
           experts: o.members
             .filter((v) => qualified(v, c.model, now))

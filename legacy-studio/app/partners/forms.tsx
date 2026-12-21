@@ -307,7 +307,16 @@ export function Licenses({
               <Status value={g.status} />
             </div>
             <h3>
-              <a href={'/?mode=' + mode + '#case=' + g.source}>{g.title}</a>
+              <a
+                href={
+                  g.contributed
+                    ? '/access?mode=' + mode + '&org=' + view.id + '#source-' + g.source
+                    : '/?mode=' + mode + '#case=' + g.source
+                }
+              >
+                {g.title}
+              </a>
+              {g.contributed && <small>Private contribution · Funded comparisons only</small>}
             </h3>
             <small>Reviewer · {g.expert}</small>
             {g.decision && (
@@ -395,7 +404,15 @@ export function Licenses({
             </label>
             <small>
               {current.model} ·{' '}
-              <a href={'/?mode=' + mode + '#case=' + current.id}>Inspect source</a>
+              <a
+                href={
+                  current.contributed
+                    ? '/access?mode=' + mode + '&org=' + view.id + '#source-' + current.id
+                    : '/?mode=' + mode + '#case=' + current.id
+                }
+              >
+                Inspect source
+              </a>
             </small>
             {current.experts.length ? (
               <Form
@@ -448,6 +465,10 @@ export function Reviews({ view, save, demo }: Props) {
             {g.model} · Revision {g.revision}
           </small>
           <h2>{g.title}</h2>
+          {g.contributed && (
+            <small>Feedback is visible to the contributor. Omit names and personal details.</small>
+          )}
+
           <div className="p-columns">
             <dl>
               {Object.entries(g.facts!).map(([name, value]) => (

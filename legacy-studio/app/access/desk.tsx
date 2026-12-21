@@ -9,6 +9,10 @@ import { Participant } from './participant'
 type Path = Omit<AccessRequest, 'cmd' | 'version'>
 export type Submit = (cmd: Action) => void
 const notices: Record<Action['type'], string> = {
+  contribute: 'Your case is saved for independent review. It is not licensed yet.',
+  retire: 'Contribution retired. Access has ended. Previous credits remain on record.',
+  showcase:
+    'Sample ready. Sam earned one $25 test royalty. Select Contributor to see the statement.',
   open: 'Registration is open for seven days.',
   close: 'Registration closed. Existing requests are saved.',
   apply: 'Request sent to the organization owner for review.',
@@ -81,6 +85,8 @@ export default function Desk() {
         next = { mode: 'personal', entry: v.application.id }
         history.replaceState(null, '', '/access?entry=' + v.application.id)
       } else if (!where.code && !where.entry && v) next = { ...where, orgId: v.id }
+      if (cmd?.type === 'showcase' && v)
+        history.replaceState(null, '', '/access?mode=sample&org=' + v.id)
       route(next)
       save(data)
       const flow = new URL(location.href).searchParams.get('flow')
@@ -230,6 +236,31 @@ export default function Desk() {
                     {label}
                   </a>
                 ))}
+              </section>
+            )}
+            {demo && v?.kind === 'admin' && v.id !== 'contribution-demo' && (
+              <section className="gate-demo line">
+                <div>
+                  <b>From case to royalty</b>
+                  <small>
+                    Follow one fictional contribution through review, licensing and a $25 credit.
+                  </small>
+                </div>
+                {snap.organizations.some((x) => x.id === 'contribution-demo') ? (
+                  <a
+                    className="link"
+                    href="/access?mode=sample&org=contribution-demo&as=contributor"
+                  >
+                    View sample statement
+                  </a>
+                ) : (
+                  <button
+                    className="btn ghost"
+                    onClick={() => submit({ type: 'showcase', confirm: true })}
+                  >
+                    Run contribution demo
+                  </button>
+                )}
               </section>
             )}
             {note && (

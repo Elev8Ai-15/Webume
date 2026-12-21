@@ -243,3 +243,38 @@
     padding: 20px;
   }
 }
+.gate-demo {
+  padding: 15px 21px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: #132238;
+}
+.case-shared {
+  display: grid;
+  gap: 14px;
+}
+.case-shared dt {
+  color: var(--gold);
+  font-size: 0.9rem;
+}
+.case-shared dd {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.admissions details summary {
+  cursor: pointer;
+  color: var(--gold);
+}
+.admissions details[open] summary {
+  margin-bottom: 18px;
+}
+.admissions [id^='source-'] {
+  scroll-margin-top: 100px;
+}
+.gate-payouts {
+  background: linear-gradient(135deg, #182d44, #101c2d);
+}
+.gate-payouts strong {
+  font: 2.55rem var(--serif);
+  color: var(--gold);
+}

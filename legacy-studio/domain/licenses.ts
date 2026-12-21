@@ -1,3 +1,4 @@
+import { orgCases } from './contributions.ts'
 import type { Case, Studio } from './studio.ts'
 import type { Grant, Member, Organization } from './partners.ts'
 export const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ')
@@ -16,7 +17,7 @@ export function qualified(m: Member | undefined, model: string, now: number) {
   )
 }
 export function inspect(s: Studio, o: Organization, g: Grant, now: number, existing = false) {
-  const c = s.cases.find((c) => c.id === g.source && c.version === g.revision)
+  const c = orgCases(s, o).find((c) => c.id === g.source && c.version === g.revision)
   if (g.revoked) return 'Revoked'
   if (!c || !eligible(c)) return 'Source unavailable'
   if (g.decision && !g.decision.accept) return 'Returned'

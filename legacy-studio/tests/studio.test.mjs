@@ -1835,3 +1835,227 @@ test('Stripe sandbox onboarding isolates the assigned destination, validates hos
   await assert.rejects(mine('verify'))
   assert.equal(calls.length, n)
 })
+
+import { contributionDemo, exampleContribution } from '../domain/contribution-demo.ts'
+import { accessChange, accessView, sampleApplicant } from '../domain/access.ts'
+import { change as updateTeam, project as teamView } from '../domain/partners.ts'
+const contributionCommand = action10('contribute', { consent: true, data: exampleContribution })
+
+test('A contributor must obtain acceptance and consent before sharing a copy. Owner and outsider cannot submit or see private data', async (t) => {
+  const { db, mode, admin, orgId, signup, run } = await enrollmentDesk(t)
+  const entry = await signup(other, 'contributor')
+  const mine = (cmd) => run(other, { entry }, cmd)
+  await assert.rejects(mine(contributionCommand))
+  await admin(decision10(entry))
+  await assert.rejects(mine(contributionCommand))
+  await mine(
+    action10('pitch', {
+      title: 'Inventory control',
+      summary: 'An investigation of repeated counts across shifts.',
+    }),
+  )
+  await admin(
+    action10('review', { id: entry, accept: true, note: 'Please submit the redacted case.' }),
+  )
+  await assert.rejects(mine({ ...contributionCommand, consent: false }))
+  await assert.rejects(
+    mine({ ...contributionCommand, data: { ...exampleContribution, evidence: 'short' } }),
+  )
+  await assert.rejects(
+    mine({ ...contributionCommand, data: { ...exampleContribution, author: 'impersonation' } }),
+  )
+  await assert.rejects(admin(contributionCommand))
+  await assert.rejects(admin(action10('showcase')))
+  const saved = await mine(contributionCommand)
+  const current = saved.view.application.release.current
+  assert.equal(current.status, 'In review')
+  assert.equal(current.version, 1)
+  await assert.rejects(mine(contributionCommand))
+  await assert.rejects(run(reader, { entry }))
+  const d = await load(db, partition(actor.userId, mode))
+  assert.equal(d.data.cases.length, 0)
+  assert.equal(d.data.organizations[0].enrollment.applications[0].vault.revisions[0].chapter, entry)
+  assert.equal((await partners(db, actor, { mode, orgId }, now)).view.sources[0].id, current.id)
+  const side = await partners(
+    db,
+    actor,
+    { mode, version: d.version, cmd: { type: 'create', name: 'Isolated organization' } },
+    now,
+  )
+  assert.equal(side.view.sources.length, 0)
+  await mine(action10('retire'))
+  const after = (await admin()).view.rows[0].release
+  assert.equal(after.current.status, 'Withdrawn')
+  assert(!JSON.stringify(after).includes(exampleContribution.cause))
+  await assert.rejects(mine(contributionCommand))
+})
+
+test('A returned case gets a distinct revision, cannot be self-approved, listed, or used without a funded license', () => {
+  const s = sample()
+  const o = contributionDemo(s, now)
+  const applicant = sampleApplicant('contributor')
+  const a = o.enrollment.applications[0]
+  o.grants = []
+  o.runs = []
+  o.billing = undefined
+  delete a.vault
+  const [expert, member] = o.members
+  const send = (as, cmd) => updateTeam(s, o, as, cmd, actor, now, 'sample')
+  const submit = () => accessChange(s, o, applicant, contributionCommand, now, true)
+  submit()
+  const request = () =>
+    send(undefined, action10('request', { source: a.vault.revisions[0].id, expert: expert.id }))
+  const decide = (accept) =>
+    action10('decide', { id: o.grants[0].id, accept, note: 'Check the time on the redacted log.' })
+  const original = expert.account
+  expert.account = applicant.userId
+  assert.throws(request)
+  expert.account = original
+  request()
+  assert.throws(() => send(member, decide(true)))
+  send(expert, decide(false))
+  submit()
+  const [next, prior] = a.vault.revisions
+  assert.notEqual(next.id, prior.id)
+  assert.equal(next.version, 2)
+  assert.equal(next.series, prior.series)
+  assert.equal(prior.status, 'Returned')
+  request()
+  send(expert, decide(true))
+  send(
+    undefined,
+    action10('issue', { id: o.grants[0].id, days: 7, limit: 3, agreement: 'TEST-ONLY' }),
+  )
+  assert.throws(() => send(undefined, publish(o.grants[0].id)))
+  const attempt = (ticket) =>
+    send(member, {
+      type: 'test',
+      ticket,
+      model: next.model,
+      query: next.symptom + ' ' + next.clue,
+      baseline: 'Check historical delivery totals.',
+      minutes: 12,
+      confirm: true,
+    })
+  attempt('UNFUNDED')
+  assert(!o.runs[0].grant)
+  assert.equal(o.grants[0].license.used, 0)
+  localAction(o, pilot, 'sample', now)
+  localAction(o, commandFor('collect', o.billing.bills[0].id), 'sample', now)
+  attempt('FUNDED')
+  const view = () => teamView(s, o, member, now, true)
+  assert.equal(view().runs[0].hint.clue, next.clue)
+  assert(!JSON.stringify(view()).includes(next.cause))
+  accessChange(s, o, applicant, action10('retire'), now, true)
+  assert(!view().runs[0].hint)
+  assert.throws(() =>
+    send(
+      member,
+      action10('answer', { id: o.runs[0].id, answer: 'Repeated shift count.', minutes: 4 }),
+    ),
+  )
+})
+
+test('Contributor credit persists through D1, distribution and recovery with no owner credit or buyer details in the statement', async (t) => {
+  const db = await dbTest(t),
+    mode = 'sample',
+    home = partition(actor.userId, mode)
+  const setup = await enroll(
+    db,
+    actor,
+    { mode, orgId: 'harbor', cmd: action10('showcase'), version: 0 },
+    {},
+    now,
+  )
+  const orgId = setup.view.id
+  const statement = async () =>
+    (await enroll(db, actor, { mode, orgId, as: 'contributor' }, {}, now)).view.application.release
+  const state = await load(db, home)
+  assert.equal(state.data.credits.length, sample().credits.length)
+  assert.equal(state.data.tickets.length, sample().tickets.length)
+  const app = state.data.organizations.find((o) => o.id === orgId).enrollment.applications[0]
+  assert.equal(app.vault.credits.length, 1)
+  const r = (await revenue(db, actor, { mode }, {}, now)).reports.find((r) => r.id === orgId)
+  assert.equal(r.awards[0].contributor, 'Sam Green')
+  assert.equal(r.metrics.remaining, 2500)
+  assert.equal(r.awards[0].beneficiary, app.id)
+  assert.deepEqual(r.operations.issues, [])
+  const before = await statement()
+  assert.equal(before.awards[0].status, 'Ready')
+  for (const secret of [
+    'JN-401',
+    'nia@example.org',
+    'lee@example.org',
+    'receiving totals',
+    r.bills[0].id,
+  ])
+    assert(!JSON.stringify(before).includes(secret))
+  const save = async (cmd) =>
+    revenue(db, actor, { mode, orgId, cmd, version: (await load(db, home)).version }, {}, now)
+  const pay = commandFor('distribute', r.awards[0].run)
+  await save(pay)
+  await assert.rejects(save(pay))
+  assert.equal((await statement()).awards[0].status, 'Distributed')
+  await save(commandFor('refund', r.bills[0].id))
+  assert.equal((await statement()).awards[0].status, 'Review recovery')
+  assert.equal((await load(db, partition(actor.userId, 'personal'))).version, 0)
+})
+
+test('Contributor Stripe test transfers never fall back to owner. Wrong destination, disabled routing and missing verification fail closed', async () => {
+  const s = sample(),
+    o = contributionDemo(s, now),
+    a = o.enrollment.applications[0]
+  const { fixtures, charge, calls, fetchStub } = paymentSetup()
+  const b = o.billing.bills[0],
+    run = o.runs[0]
+  b.provider = 'stripe'
+  b.charge = charge.id
+  b.checked = now
+  const env = { ...stripeFixture, WEBUME_TEST_CONNECT: 'enabled' }
+  const pay = () => stripeAction(o, commandFor('distribute', run.id), env, 'a', now, fetchStub)
+  await assert.rejects(pay())
+  a.destination = env.STRIPE_TEST_DESTINATION
+  await assert.rejects(pay())
+  a.destination = 'acct_author'
+  env.WEBUME_TEST_CONNECT = 'disabled'
+  await assert.rejects(pay())
+  assert.equal(calls.length, 0)
+  env.WEBUME_TEST_CONNECT = 'enabled'
+  const group = 'WU_' + run.id
+  const lookup = (fixtures['transfers?transfer_group=' + group] = { has_more: false, data: [] })
+  const account = (fixtures['accounts/acct_author'] = {
+    ...fixtures['accounts/acct_fixture'],
+    id: a.destination,
+    payouts_enabled: false,
+  })
+  await pay()
+  assert.equal(a.verification.payouts, false)
+  assert.equal(o.billing.distributions.length, 0)
+  assert(!calls.some((x) => x.path === 'transfers'))
+  assert.equal(report(s, o, now).awards[0].status, 'On hold')
+  await assert.rejects(pay())
+  account.payouts_enabled = true
+  a.verification.payouts = true
+  const transfer = (fixtures.transfers = {
+    id: 'tr_contributor',
+    amount: 2500,
+    currency: 'usd',
+    livemode: false,
+    amount_reversed: 0,
+    destination: 'acct_fixture',
+    source_transaction: charge.id,
+    transfer_group: group,
+  })
+  await assert.rejects(pay(), /reconciliation/)
+  assert.equal(calls.at(-1).body.get('destination'), 'acct_author')
+  assert.equal(o.billing.distributions.length, 0)
+  transfer.destination = 'acct_author'
+  lookup.data.push(transfer)
+  await pay()
+  assert.equal(calls.filter((x) => x.path === 'transfers').length, 1)
+  assert.equal(o.billing.distributions[0].ref, 'tr_contributor')
+  assert.equal(
+    accessView(o, sampleApplicant('contributor'), now).application.release.awards[0].status,
+    'Distributed',
+  )
+})

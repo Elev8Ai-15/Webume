@@ -1,3 +1,4 @@
+import { author, orgCases } from './contributions.ts'
 import { inspect, norm } from './licenses.ts'
 import type { Bill } from './billing.ts'
 import type { Organization } from './partners.ts'
@@ -17,15 +18,20 @@ export function ledgerIssues(s: Studio, o: Organization, amount: number) {
   const issues = new Set<string>()
   for (const r of o.runs) {
     if (!r.bill) continue
-    const credits = s.credits.filter((c) => c.id === r.id)
+
     const bill = o.billing?.bills.find((b) => b.id === r.bill)
     const g = o.grants.find((g) => g.id === r.grant)
+    const by = author(o, g?.source)
+    const ledger = by?.vault ?? s
+    const credits = ledger.credits.filter((c) => c.id === r.id)
+    if (by && s.credits.some((c) => c.id === r.id))
+      issues.add('Contributor and owner both credited')
     if (!bill?.paid || !g || bill.voided) issues.add('Unfunded comparison')
     if (!r.score?.accept) {
       if (credits.length) issues.add('Unconfirmed credit')
       continue
     }
-    const t = s.tickets.find((t) => t.id === r.id)
+    const t = ledger.tickets.find((t) => t.id === r.id)
     if (
       !t?.score?.accept ||
       t.match !== g?.source ||
@@ -94,7 +100,8 @@ export function setup(s: Studio, o: Organization, now: number) {
       (g) =>
         inspect(s, o, g, now) === 'Active' &&
         (!g.marketplace || g.listing) &&
-        (!o.scope || s.cases.some((c) => c.id === g.source && norm(c.model) === norm(o.scope!))),
+        (!o.scope ||
+          orgCases(s, o).some((c) => c.id === g.source && norm(c.model) === norm(o.scope!))),
     ),
     joined: readers.length,
     reviewers: qualified.length,
