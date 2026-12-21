@@ -227,3 +227,43 @@
     font-size: 18pt;
   }
 }
+
+/* Customer setup and per-organization checks */
+.r-welcome {
+  display:grid;
+  grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);
+  align-items:start;
+  gap:clamp(1.5rem,5vw,4rem);
+  padding:clamp(1.4rem,4vw,3rem);
+}
+.r-welcome h2 {margin-top:.5rem;font-size:clamp(1.9rem,3vw,2.5rem)}
+.r-welcome aside,.r-checks {
+  border:1px solid #354963;
+  padding:clamp(1rem,3vw,2rem);
+  border-radius:var(--r);
+  background:linear-gradient(135deg,#1d314b,#101b2e);
+}
+.r-quote {font:clamp(2.6rem,5vw,3.8rem)/1.1 var(--serif);color:var(--gold)}
+.r-picker {position:relative;display:block}
+.r-picker select {appearance:none;padding-right:3rem;width:100%}
+.r-picker svg {position:absolute;top:50%;transform:translateY(-50%);right:1rem;pointer-events:none}
+.r-welcome .check input {flex-shrink:0}
+.r-stages {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.65rem}
+.r-stages>div {border-top:2px solid #43526a;display:flex;align-items:center;gap:.5rem;padding-top:.75rem;color:#bbcadb}
+.r-stages .is-done {color:#b0e7cf;border-color:#68b99a}
+.r-setup .actions {gap:.6rem 1.5rem}
+.r-exception,.r-checks .line {padding-top:.7rem;margin-top:.7rem;border-top:1px solid #364965}
+.r-exception span {color:var(--gold)}
+.r-layout .btn {justify-content:center}
+@media(max-width:950px) {
+  .r-stages{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:720px) {
+  .r-welcome {grid-template-columns:minmax(0,1fr)}
+  .r-welcome .btn,.r-setup .link {white-space:normal;text-align:left}
+  .r-welcome aside {gap:.7rem}
+  .r-setup .actions {align-items:flex-start;flex-direction:column}
+}
+@media(max-width:420px) {
+  .r-stages {grid-template-columns:minmax(0,1fr)}
+}

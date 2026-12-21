@@ -92,15 +92,15 @@ export function Invoices(props: Props) {
                 <b>{dollars(b.cents)}</b>
               </div>
               <div>
-                <small>Issued</small>
+                <small>Issued · UTC</small>
                 {date(b.created)}
               </div>
               <div>
-                <small>Collected</small>
+                <small>Collected · UTC</small>
                 {b.paid ? date(b.paid) : '—'}
               </div>
               <div>
-                <small>Term ends</small>
+                <small>{b.until ? 'Term ends · UTC' : 'Term length'}</small>
                 {b.until ? date(b.until) : plans[b.plan].term}
               </div>
             </div>
@@ -120,7 +120,12 @@ export function Invoices(props: Props) {
               )}
               {b.refunded > 0 && <b className="danger">{dollars(b.refunded)} refunded</b>}
             </div>
-            {b.checked && <small>Last Stripe check · {new Date(b.checked).toLocaleString()}</small>}
+            {b.checked && (
+              <small>
+                {demo ? 'Last sample check' : 'Last Stripe check'} ·{' '}
+                {new Date(b.checked).toLocaleString()}
+              </small>
+            )}
             <div className="actions">
               {open && demo && !r.paused && (
                 <button
@@ -176,7 +181,21 @@ export function Invoices(props: Props) {
                     Simulate renewal
                   </button>
                 )}
+              {current && b.canResume && (demo || provider.checkout) && (
+                <Ask
+                  label="Resume renewal"
+                  button="Confirm monthly renewal"
+                  run={() => save({ type: 'resume', id: b.id, confirm: true })}
+                />
+              )}
               {demo && b.paid && !b.refunded && (
+                <Ask
+                  label={b.disputed ? 'Resolve dispute' : 'Simulate dispute'}
+                  button={b.disputed ? 'Confirm resolution' : 'Confirm dispute'}
+                  run={() => save({ type: 'dispute', id: b.id, open: !b.disputed, confirm: true })}
+                />
+              )}
+              {demo && b.paid && !b.refunded && !b.disputed && (
                 <Ask
                   label="Simulate refund"
                   button="Confirm full refund"
@@ -283,20 +302,23 @@ export function Awards({ report: r, save, demo, provider }: Props) {
             </h3>
             <strong className="gold">{dollars(a.cents)}</strong>
           </div>
-          {a.status === 'Ready' && !r.paused && (demo || provider.connect) && (
-            <Ask
-              label={demo ? 'Simulate distribution' : 'Transfer in Stripe test mode'}
-              button="Confirm test distribution"
-              run={() => save({ type: 'distribute', id: a.run, confirm: true })}
-            />
-          )}
+          {a.status === 'Ready' &&
+            !r.operations.issues.length &&
+            !r.paused &&
+            (demo || provider.connect) && (
+              <Ask
+                label={demo ? 'Simulate distribution' : 'Transfer in Stripe test mode'}
+                button="Confirm test distribution"
+                run={() => save({ type: 'distribute', id: a.run, confirm: true })}
+              />
+            )}
           {a.at && (
             <small>
               <Banknote size={18} /> {date(a.at)} · {a.ref}
             </small>
           )}
           {a.status === 'On hold' && (
-            <small>Payment reversed or disputed. Distribution is blocked.</small>
+            <small>Payment reversed, disputed or unverified. Distribution is blocked.</small>
           )}
           {a.status === 'Review recovery' && (
             <small className="danger">

@@ -1,10 +1,11 @@
+import { checks, ledgerIssues, setup, type RecipientCheck } from './operations.ts'
 import { z } from 'zod'
 import { check, type Mode, type Studio } from './studio.ts'
 import type { Organization } from './partners.ts'
 
 export const plans = {
   pilot: { label: 'Pilot', cents: 50000, uses: 5, term: '30 days', recurring: false },
-  team: { label: 'Team', cents: 90000, uses: 12, term: 'month', recurring: true },
+  team: { label: 'Team', cents: 90000, uses: 12, term: '1 month', recurring: true },
 } as const
 export type Plan = keyof typeof plans
 export const day = 86400000
@@ -27,12 +28,37 @@ export type Bill = {
   remoteInvoice?: string
   charge?: string
   checked?: number
+  failedAt?: number
+  renewalEdits?: number
+  subscriptionState?: string
 }
 export type Distribution = { run: string; bill: string; at: number; cents: number; ref: string }
-export type Account = { bills: Bill[]; distributions: Distribution[] }
+export type Account = {
+  bills: Bill[]
+  distributions: Distribution[]
+  automatic?: boolean
+  scan?: { at: number; verified: number; failed: number }
+  recipient?: RecipientCheck
+}
 const id = z.string().min(1).max(80)
 const confirm = z.literal(true)
 export const billingCommand = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('onboard'),
+      name: z.string().trim().min(2).max(90),
+      scope: z.string().trim().min(2).max(75),
+      plan: z.enum(['pilot', 'team']),
+      reader: z.string().trim().toLowerCase().email().max(200).optional(),
+      reviewer: z.string().trim().toLowerCase().email().max(200).optional(),
+      confirm,
+    })
+    .strict(),
+  z.object({ type: z.literal('resume'), id, confirm }).strict(),
+  z.object({ type: z.literal('dispute'), id, open: z.boolean(), confirm }).strict(),
+  z.object({ type: z.literal('automatic'), enabled: z.boolean() }).strict(),
+  z.object({ type: z.literal('reconcile'), dueOnly: z.boolean() }).strict(),
+  z.object({ type: z.literal('recipient') }).strict(),
   z.object({ type: z.literal('practice') }).strict(),
   z.object({ type: z.literal('invoice'), plan: z.enum(['pilot', 'team']) }).strict(),
   z.object({ type: z.literal('void'), id }).strict(),
@@ -56,11 +82,12 @@ export type BillingCommand = z.infer<typeof billingCommand>
 export const numberOf = (b: Bill) => 'WU-' + b.id.slice(0, 8).toUpperCase()
 export const left = (o: Organization, b: Bill) =>
   b.uses - o.runs.filter((r) => r.bill === b.id).length
-export const held = (b: Bill) => !!(b.voided || b.refunded || b.disputed)
+export const held = (b: Bill) => !!(b.voided || b.refunded || b.disputed || b.failedAt)
 export function stage(b: Bill, o: Organization, now: number) {
   if (b.voided) return 'Void'
   if (b.disputed) return 'Disputed'
   if (b.refunded) return b.refunded === b.cents ? 'Refunded' : 'Partial refund'
+  if (b.failedAt) return 'Check failed'
   if (!b.paid) return 'Open'
   if (!b.until || b.until <= now) return 'Expired'
   if (!left(o, b)) return 'Used up'
@@ -99,7 +126,7 @@ export function permitted(o: Organization, bill?: string) {
 export function canInvoice(o: Organization, now: number) {
   const latest = o.billing?.bills.find((b) => !b.voided)
   if (!latest) return true
-  if (!latest.paid || latest.disputed) return false
+  if (!latest.paid || latest.disputed || latest.failedAt) return false
   if (latest.plan === 'team' && !latest.stop) return false
   return (
     stage(latest, o, now) !== 'Active' &&
@@ -138,6 +165,12 @@ export function recordDistribution(o: Organization, run: string, ref: string, no
 export function localAction(o: Organization, a: BillingCommand, mode: Mode, now: number) {
   const account = (o.billing ??= { bills: [], distributions: [] })
   const bills = account.bills
+  if (a.type === 'automatic') {
+    check(account.automatic !== a.enabled || !a.enabled, 'Automatic checks already enabled.')
+    account.automatic = a.enabled
+    book(o, now, a.enabled ? 'Enabled automatic checks' : 'Stopped automatic checks')
+    return
+  }
   if (a.type === 'invoice') {
     check(
       !o.paused && canInvoice(o, now) && bills.length < 60,
@@ -176,6 +209,29 @@ export function localAction(o: Organization, a: BillingCommand, mode: Mode, now:
       b.until = b.plan === 'team' ? nextMonth(now) : now + 30 * day
       book(o, now, 'Simulated collection · ' + numberOf(b))
       break
+    case 'dispute':
+      check(
+        b.paid && !b.refunded && !!b.disputed !== a.open,
+        'This payment cannot change dispute status.',
+      )
+      b.disputed = a.open
+      book(o, now, (a.open ? 'Opened' : 'Resolved') + ' sample dispute · ' + numberOf(b))
+      break
+    case 'resume':
+      check(
+        !o.paused &&
+          b.plan === 'team' &&
+          b.stop &&
+          b.paid &&
+          b.until &&
+          b.until > now &&
+          !held(b) &&
+          b === bills.find((v) => !v.voided),
+        'This subscription cannot resume.',
+      )
+      b.stop = false
+      book(o, now, 'Resumed sample renewal · ' + numberOf(b))
+      break
     case 'refund':
       check(b.paid && !held(b), 'Only a paid invoice can be refunded once.')
       b.refunded = b.cents
@@ -196,6 +252,7 @@ export function localAction(o: Organization, a: BillingCommand, mode: Mode, now:
           b === bills[0] &&
           b.plan === 'team' &&
           !b.stop &&
+          !held(b) &&
           b.until &&
           b.until <= now &&
           bills.length < 60,
@@ -229,6 +286,18 @@ export function report(s: Studio, o: Organization, now: number) {
     stop: b.stop,
     started: !!b.session,
     checked: b.checked,
+    failedAt: b.failedAt,
+    stale: b.provider === 'stripe' && !!b.paid && !held(b) && (b.checked ?? 0) <= now - day,
+    subscriptionState: b.subscriptionState,
+    canResume: !!(
+      b.stop &&
+      b.plan === 'team' &&
+      !held(b) &&
+      b.until &&
+      b.until > now &&
+      !o.paused &&
+      (b.provider === 'sample' || b.subscriptionState === 'active')
+    ),
     provider: b.provider,
     disputed: b.disputed,
   }))
@@ -263,7 +332,13 @@ export function report(s: Studio, o: Organization, now: number) {
   const pending = bills.filter((v) => v.state === 'Open').reduce((n, b) => n + b.cents, 0)
   const monthly =
     bills.find(
-      (b) => b.plan === 'team' && b.until && b.until > now && !b.stop && !b.disputed && !b.refunded,
+      (b) =>
+        b.plan === 'team' &&
+        b.until &&
+        b.until > now &&
+        !b.stop &&
+        !held(b) &&
+        (!b.subscriptionState || b.subscriptionState === 'active'),
     )?.cents ?? 0
   const flagged = awards
     .filter((v) => v.status === 'Review recovery')
@@ -275,6 +350,24 @@ export function report(s: Studio, o: Organization, now: number) {
     bills,
     awards,
     canInvoice: canInvoice(o, now),
+    setup: setup(s, o, now),
+    operations: {
+      automatic: !!account.automatic,
+      scan: account.scan,
+      recipient: account.recipient,
+      outstanding: checks(o, now).length,
+      eligible: checks(o, now, true).length,
+      issues: ledgerIssues(s, o, royalty),
+      failed: bills.filter((b) => b.failedAt).length,
+      stale: bills.filter(
+        (b) =>
+          b.provider === 'stripe' &&
+          b.paid &&
+          !b.refunded &&
+          !b.disputed &&
+          (b.checked ?? 0) <= now - day,
+      ).length,
+    },
     metrics: {
       gross,
       refunds,

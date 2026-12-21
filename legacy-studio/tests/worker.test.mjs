@@ -122,6 +122,10 @@ test('compiled Worker enforces the request boundary and persists a sample throug
   assert.equal((await api(purchase, { origin: 'https://elsewhere.example' })).status, 403)
   assert.equal((await api({ ...purchase, mode: 'personal' })).status, 400)
   assert.equal((await api({ ...purchase, cmd: { ...purchase.cmd, paid: true } })).status, 400)
+  // A scheduled event without explicit provider configuration must be inert.
+  const trigger = await (await mf.getWorker()).scheduled({ cron: '*/15 * * * *' })
+  assert.equal(trigger.outcome, 'ok')
+  assert.equal((await (await finance(mode)).json()).version, 0)
   const saved = await (await read()).json()
   assert.equal(saved.data.profile.name, 'Fixture author')
   assert.equal(saved.version, 1)

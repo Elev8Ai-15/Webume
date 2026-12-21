@@ -1,3 +1,4 @@
+import { ready, type RecipientCheck } from './operations.ts'
 import { z } from 'zod'
 import { check, Problem } from './studio.ts'
 import {
@@ -16,6 +17,7 @@ import type { Organization } from './partners.ts'
 export type TestSettings = {
   STRIPE_TEST_SECRET_KEY?: string
   STRIPE_TEST_OWNER_ID?: string
+  WEBUME_TEST_RECONCILE?: string
   STRIPE_TEST_DESTINATION?: string
   WEBUME_BILLING_ORIGIN?: string
 }
@@ -94,17 +96,8 @@ function safeId(s: string | undefined | null, prefix: string) {
   check(s && s.startsWith(prefix) && /^[a-zA-Z0-9_]+$/.test(s), 'Invalid Stripe test reference.')
   return s
 }
-export async function stripeAction(
-  o: Organization,
-  a: BillingCommand,
-  env: TestSettings,
-  userId: string,
-  now: number,
-  request: typeof fetch = fetch,
-) {
-  const enabled = access(env, userId)
-  check(enabled.checkout && 'id' in a, 'Stripe test checkout is not connected for this owner.')
-  const api = async <T>(
+function client(env: TestSettings, request: typeof fetch) {
+  return async <T>(
     path: string,
     schema: z.ZodType<T>,
     params?: Record<string, string>,
@@ -134,6 +127,58 @@ export async function stripeAction(
     )
     return parsed.data
   }
+}
+
+export async function inspectRecipient(
+  env: TestSettings,
+  userId: string,
+  now: number,
+  request: typeof fetch = fetch,
+): Promise<RecipientCheck> {
+  check(access(env, userId).connect, 'A test destination is required for this owner.')
+  const destination = env.STRIPE_TEST_DESTINATION!
+  const result = await client(env, request)(
+    'accounts/' + safeId(destination, 'acct_'),
+    z.object({
+      id: z.string(),
+      object: z.literal('account'),
+      livemode: z.literal(false).optional(),
+      details_submitted: z.boolean(),
+      payouts_enabled: z.boolean(),
+      capabilities: z.object({ transfers: z.string().optional() }),
+      requirements: z.object({
+        disabled_reason: z.string().nullable(),
+        currently_due: z.array(z.string()),
+        past_due: z.array(z.string()),
+        pending_verification: z.array(z.string()),
+      }),
+    }),
+  )
+  check(result.id === destination, 'The destination account did not match.')
+  const r = result.requirements
+  return {
+    at: now,
+    details: result.details_submitted,
+    transfers: result.capabilities.transfers === 'active',
+    payouts: result.payouts_enabled,
+    requirements:
+      !r.disabled_reason &&
+      !r.currently_due.length &&
+      !r.past_due.length &&
+      !r.pending_verification.length,
+  }
+}
+export async function stripeAction(
+  o: Organization,
+  a: BillingCommand,
+  env: TestSettings,
+  userId: string,
+  now: number,
+  request: typeof fetch = fetch,
+) {
+  const enabled = access(env, userId)
+  check(enabled.checkout && 'id' in a, 'Stripe test checkout is not connected for this owner.')
+  const api = client(env, request)
   const bills = o.billing?.bills ?? []
   const run = o.runs.find((r) => r.id === a.id)
   const b = bills.find((v) => v.id === (a.type === 'distribute' ? run?.bill : a.id))
@@ -175,6 +220,7 @@ export async function stripeAction(
     bill.refunded = charge.amount_refunded
     bill.disputed = charge.disputed
     bill.checked = now
+    delete bill.failedAt
   }
   async function reconcile(bill: Bill) {
     const charge = await api('charges/' + safeId(bill.charge, 'ch_'), chargeSchema)
@@ -187,6 +233,7 @@ export async function stripeAction(
     bill.refunded = charge.amount_refunded
     bill.disputed = charge.disputed
     bill.checked = now
+    delete bill.failedAt
   }
   async function cycle(bill: Bill, invoiceId: string, previousEnd?: number) {
     const inv = await api('invoices/' + safeId(invoiceId, 'in_'), invoiceSchema)
@@ -245,6 +292,7 @@ export async function stripeAction(
     return session.url
   }
   if (a.type === 'sync') {
+    delete b.failedAt
     if (b.paid) await reconcile(b)
     else {
       const s = await api('checkout/sessions/' + safeId(b.session, 'cs_test_'), sessionSchema)
@@ -271,7 +319,12 @@ export async function stripeAction(
     if (b.subscription && b === bills.find((v) => !v.voided)) {
       const sub = await api('subscriptions/' + safeId(b.subscription, 'sub_'), subSchema)
       check(sub.id === b.subscription, 'Different subscription returned.')
-      b.stop = sub.cancel_at_period_end || ['canceled', 'incomplete_expired'].includes(sub.status)
+      b.subscriptionState = sub.status
+      const stopped =
+        sub.cancel_at_period_end || ['canceled', 'incomplete_expired'].includes(sub.status)
+      // A remote edit may have completed before the local write was interrupted.
+      if (!!b.stop !== stopped) b.renewalEdits = (b.renewalEdits ?? 0) + 1
+      b.stop = stopped
       if (sub.latest_invoice !== b.remoteInvoice && sub.status === 'active') {
         check(
           !bills.some((v) => v.remoteInvoice === sub.latest_invoice) && bills.length < 60,
@@ -280,6 +333,7 @@ export async function stripeAction(
         const next = createBill('team', 'personal', now)
         next.subscription = b.subscription
         next.stop = b.stop
+        next.subscriptionState = sub.status
         await cycle(next, sub.latest_invoice, b.until)
         bills.unshift(next)
         book(o, now, 'Confirmed test renewal · ' + numberOf(next))
@@ -288,20 +342,39 @@ export async function stripeAction(
     book(o, now, 'Checked Stripe test payment · ' + numberOf(b))
     return
   }
-  if (a.type === 'stop') {
+  if (a.type === 'stop' || a.type === 'resume') {
+    const stop = a.type === 'stop'
     check(
-      b.subscription && !b.stop && b === bills.find((v) => !v.voided),
-      'No recurring plan to cancel.',
+      b.subscription && b.paid && !!b.stop !== stop && b === bills.find((v) => !v.voided),
+      'No recurring plan to update.',
     )
+    if (!stop) {
+      check(!o.paused && !held(b) && b.until && b.until > now, 'This subscription cannot resume.')
+      const live = await api('subscriptions/' + safeId(b.subscription, 'sub_'), subSchema)
+      check(
+        live.id === b.subscription &&
+          live.status === 'active' &&
+          live.latest_invoice === b.remoteInvoice &&
+          live.cancel_at_period_end,
+        'Refresh the subscription before resuming.',
+      )
+    }
     const sub = await api(
       'subscriptions/' + safeId(b.subscription, 'sub_'),
       subSchema,
-      { cancel_at_period_end: 'true' },
-      'stop-' + b.id,
+      { cancel_at_period_end: String(stop) },
+      (stop ? 'stop-' : 'resume-') + b.id + '-' + (b.renewalEdits ?? 0),
     )
-    check(sub.id === b.subscription && sub.cancel_at_period_end, 'Cancellation was not confirmed.')
-    b.stop = true
-    book(o, now, 'Stopped Stripe test renewal · ' + numberOf(b))
+    check(
+      sub.id === b.subscription &&
+        sub.cancel_at_period_end === stop &&
+        (stop || sub.status === 'active'),
+      'The renewal change was not confirmed.',
+    )
+    b.stop = stop
+    b.subscriptionState = sub.status
+    b.renewalEdits = (b.renewalEdits ?? 0) + 1
+    book(o, now, (stop ? 'Stopped' : 'Resumed') + ' Stripe test renewal · ' + numberOf(b))
     return
   }
   if (a.type === 'distribute') {
@@ -324,6 +397,14 @@ export async function stripeAction(
       'transfers?transfer_group=' + group,
       z.object({ has_more: z.literal(false), data: z.array(transferSchema).max(1) }),
     )
+    if (!lookup.data[0]) {
+      const result = await inspectRecipient(env, userId, now, request)
+      o.billing!.recipient = result
+      if (!ready(result)) {
+        book(o, now, 'Test destination needs review · ' + numberOf(b))
+        return
+      }
+    }
     const t =
       lookup.data[0] ??
       (await api(

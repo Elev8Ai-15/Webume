@@ -13,11 +13,18 @@ import type { Mode } from '@/domain/studio'
 import { plans, type BillingCommand, type Report } from '@/domain/billing'
 import type { Statement } from '@/domain/revenue-store'
 import { dollars, Invoices, Awards, Reports, Offers } from './details'
+import { StartCustomer, Progress, Operations } from './operations'
 import { date } from '../shared'
 import { Status } from '../partners/forms'
-type Section = 'Overview' | 'Invoices' | 'Royalties' | 'Reports'
-const tabs: Section[] = ['Overview', 'Invoices', 'Royalties', 'Reports']
+type Section = 'Overview' | 'Invoices' | 'Royalties' | 'Reports' | 'Checks'
+const tabs: Section[] = ['Overview', 'Invoices', 'Royalties', 'Checks', 'Reports']
 const notices: Record<BillingCommand['type'], string> = {
+  onboard: 'Customer and test invoice saved. No charge or email was sent.',
+  resume: 'Renewal resumed for the next term.',
+  dispute: 'Sample dispute status updated. Review affected royalties.',
+  recipient: 'Destination checked. See Contributor readiness.',
+  reconcile: 'Payment checks finished. Review any exceptions below.',
+  automatic: 'Automatic check preference saved.',
   practice: 'Fictional pilot recorded. Two of three uses earned a test royalty.',
   invoice: 'Test invoice saved. Nothing was sent.',
   void: 'Invoice voided.',
@@ -79,7 +86,7 @@ function Summary({ r, tab }: { r: Report; tab: (value: Section) => void }) {
                   <span>
                     {b.uses - b.remaining} of {b.uses} matches used
                   </span>
-                  <small>{b.until ? 'Term ends ' + date(b.until) : ''}</small>
+                  <small>{b.until ? 'Term ends ' + date(b.until) + ' UTC' : ''}</small>
                 </div>
               </>
             ) : (
@@ -130,6 +137,7 @@ export default function Dashboard() {
   const [busy, wait] = useState(true),
     [error, warn] = useState(''),
     [note, say] = useState('')
+  const [starting, start] = useState(false)
   const inflight = useRef(false)
   const load = useCallback(
     async (m: Mode, org?: string, cmd?: BillingCommand, version?: number) => {
@@ -139,6 +147,7 @@ export default function Dashboard() {
       warn('')
       say('')
       try {
+        const background = cmd?.type === 'reconcile' && cmd.dueOnly
         const input = { mode: m, orgId: cmd ? org : undefined, cmd, version }
         let res = await fetch('/api/revenue', {
           method: 'POST',
@@ -160,8 +169,26 @@ export default function Dashboard() {
           data.selected ?? data.reports.find((r) => r.id === org)?.id ?? data.reports[0]?.id ?? ''
         pick(current)
         if (cmd) {
-          say(notices[cmd.type])
+          if (!background) say(notices[cmd.type])
+          if (cmd.type === 'onboard') {
+            start(false)
+            tab('Overview')
+            history.replaceState(
+              null,
+              '',
+              '/revenue?mode=' + m + '&org=' + encodeURIComponent(current),
+            )
+          }
           if (cmd.type === 'invoice') tab('Invoices')
+          if (cmd.type === 'distribute') {
+            const award = data.reports
+              .find((row) => row.id === current)
+              ?.awards.find((a) => a.run === cmd.id)
+            if (award?.status !== 'Distributed') {
+              say('Transfer held. Review payment and destination status below.')
+              tab('Checks')
+            }
+          }
           if (cmd.type === 'practice') {
             tab('Overview')
             history.replaceState(
@@ -172,7 +199,7 @@ export default function Dashboard() {
           }
           if (data.checkout && new URL(data.checkout).origin === 'https://checkout.stripe.com')
             window.location.assign(data.checkout)
-          window.scrollTo(0, 0)
+          if (!background) window.scrollTo(0, 0)
         } else if (new URL(location.href).searchParams.has('return')) {
           tab('Invoices')
           say('Refresh Stripe status to check the payment. The return link cannot confirm it.')
@@ -193,6 +220,7 @@ export default function Dashboard() {
       const p = new URL(location.href).searchParams
       const m = p.get('mode') === 'sample' ? 'sample' : 'personal'
       choose(m)
+      start(p.get('setup') === '1')
       void load(m, p.get('org') || undefined)
     })
     const restore = (e: PageTransitionEvent) => {
@@ -206,9 +234,31 @@ export default function Dashboard() {
   }, [load])
   const demo = mode === 'sample',
     r = snap?.reports.find((r) => r.id === id)
+  const automatic = !!r?.operations.automatic && (demo || !!snap?.provider.checkout)
+  useEffect(() => {
+    if (!automatic || starting || busy || error || !snap || !r) return
+    const tick = () => {
+      if (document.visibilityState === 'hidden' || inflight.current) return
+      if (r.operations.outstanding > 0)
+        void load(mode, id, { type: 'reconcile', dueOnly: true }, snap.version)
+      else void load(mode, id)
+    }
+    const timer = window.setTimeout(tick, r.operations.outstanding ? 450 : 15 * 60000)
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', tick)
+    }
+  }, [automatic, starting, busy, error, snap, r, mode, id, load])
   const save = (cmd: BillingCommand) =>
-    void load(mode, cmd.type === 'practice' ? undefined : id, cmd, snap?.version)
+    void load(
+      mode,
+      cmd.type === 'practice' || cmd.type === 'onboard' ? undefined : id,
+      cmd,
+      snap?.version,
+    )
   const change = (org: string) => {
+    start(false)
     pick(org)
     tab('Overview')
     say('')
@@ -317,7 +367,12 @@ export default function Dashboard() {
                       : 'Create test invoices here. Try payments and distributions in Sample. No real transactions are enabled.'}
                 </p>
               </div>
-              {demo && !snap.reports.some((r) => r.id === 'demo-coast') && (
+              {!starting && (
+                <button className="btn ghost" onClick={() => start(true)}>
+                  New customer
+                </button>
+              )}
+              {!starting && demo && !snap.reports.some((r) => r.id === 'demo-coast') && (
                 <button className="btn" onClick={() => save({ type: 'practice' })}>
                   Run sample pilot
                 </button>
@@ -328,7 +383,21 @@ export default function Dashboard() {
                 {note}
               </div>
             )}
-            {!r ? (
+            {starting ? (
+              <StartCustomer
+                reports={snap.reports}
+                save={save}
+                demo={demo}
+                cancel={() => {
+                  start(false)
+                  history.replaceState(
+                    null,
+                    '',
+                    '/revenue?mode=' + mode + (id ? '&org=' + encodeURIComponent(id) : ''),
+                  )
+                }}
+              />
+            ) : !r ? (
               <section className="panel pad stack">
                 <h2>Start with an organization</h2>
                 <p>
@@ -372,12 +441,30 @@ export default function Dashboard() {
                     </button>
                   </div>
                 )}
-                {section === 'Overview' ? (
+                {(r.operations.issues.length > 0 || r.operations.failed > 0) && (
+                  <div className="notice line">
+                    <span>
+                      Billing needs review. Check payment or royalty records before continuing.
+                    </span>
+                    <button className="link" onClick={() => tab('Checks')}>
+                      Review checks
+                    </button>
+                  </div>
+                )}
+                {section === 'Checks' ? (
+                  <Operations
+                    report={r}
+                    demo={demo}
+                    provider={snap.provider}
+                    desk={desk}
+                    save={save}
+                    invoices={() => tab('Invoices')}
+                    royalties={() => tab('Royalties')}
+                  />
+                ) : section === 'Overview' ? (
                   <>
                     <Summary r={r} tab={tab} />
-                    <a className="link" href={desk + '&tab=reports'}>
-                      Prepare a private pilot report
-                    </a>
+                    <Progress report={r} desk={desk} invoices={() => tab('Invoices')} />
                     <Offers report={r} save={save} demo={demo} provider={snap.provider} />
                   </>
                 ) : section === 'Invoices' ? (

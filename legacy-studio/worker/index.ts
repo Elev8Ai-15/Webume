@@ -1,8 +1,13 @@
+import { scheduledChecks } from "../domain/reconciliation";
+import type { TestSettings } from "../domain/stripe-test";
 import handler from "vinext/server/fetch-handler";
 import { runWithConnectorBinding } from "../lib/connector-context";
 import type { ConnectorBinding } from "../lib/connector-contract.mjs";
 
 const worker = {
+  async scheduled(_event: ScheduledController, env: Cloudflare.Env) {
+    if (env.DB) await scheduledChecks(env.DB, env as Cloudflare.Env & TestSettings);
+  },
   fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
     let binding = ctx.props?.CONNECTORS;
     // Local preview emulates the same request-scoped capability. This branch and

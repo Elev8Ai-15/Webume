@@ -754,6 +754,19 @@ function paymentSetup(plan = 'pilot') {
   }
   const calls = []
   const fixtures = {
+    'accounts/acct_fixture': {
+      object: 'account',
+      id: 'acct_fixture',
+      details_submitted: true,
+      payouts_enabled: true,
+      capabilities: { transfers: 'active' },
+      requirements: {
+        disabled_reason: null,
+        currently_due: [],
+        past_due: [],
+        pending_verification: [],
+      },
+    },
     'checkout/sessions': session,
     'checkout/sessions/cs_test_example': session,
     'payment_intents/pi_example?expand[]=latest_charge': intent,
@@ -1368,4 +1381,248 @@ test('No-match reports expire in 30 days and withdrawals, pauses and removal blo
   await owner({ type: 'remove', id: target })
   await assert.rejects(act(reader))
   assert.equal((await owner()).view.recipients.length, 0)
+})
+
+import { scheduledChecks, sweep } from '../domain/reconciliation.ts'
+import { ledgerIssues, ready } from '../domain/operations.ts'
+import { inspectRecipient } from '../domain/stripe-test.ts'
+
+const launchCustomer = {
+  type: 'onboard',
+  name: 'North Bay Packaging',
+  scope: 'Atlas 40',
+  reader: reader.email,
+  reviewer: other.email,
+  plan: 'team',
+  confirm: true,
+}
+
+test('Customer onboarding saves the team, two scoped invitations and an unpaid invoice atomically', async (t) => {
+  const db = await dbTest(t)
+  const state = () => load(db, partition(actor.userId, 'personal'))
+  const onboard = (cmd, version = 0, extra = {}) =>
+    revenue(db, actor, { cmd, version, mode: 'personal', ...extra }, {}, now)
+  for (const cmd of [
+    { ...launchCustomer, confirm: false },
+    { ...launchCustomer, reviewer: actor.email },
+    { ...launchCustomer, reader: other.email.toUpperCase() },
+    { ...launchCustomer, cents: 0 },
+    { ...launchCustomer, reviewer: undefined },
+  ])
+    await assert.rejects(onboard(cmd))
+  assert.equal((await state()).version, 0)
+  const first = await onboard(launchCustomer)
+  const report = first.reports[0]
+  assert.equal(report.metrics.pending, 90000)
+  assert.equal(report.metrics.gross, 0)
+  assert.equal(report.setup.invites, 2)
+  assert.equal(report.setup.joined, 0)
+  assert.equal(report.setup.licensed, false)
+  assert.equal(report.setup.scope, 'Atlas 40')
+  assert.equal((await state()).version, 1)
+  await assert.rejects(onboard(launchCustomer), Conflict)
+  await assert.rejects(onboard({ ...launchCustomer, name: launchCustomer.name.toLowerCase() }, 1))
+  await assert.rejects(onboard({ ...launchCustomer, name: 'Outside' }, 1, { orgId: report.id }))
+  await assert.rejects(onboard(launchCustomer, 0, { mode: 'sample' }))
+  for (const [who, role] of [
+    [reader, 'reader'],
+    [other, 'reviewer'],
+  ]) {
+    const current = await partners(db, who, { mode: 'personal' }, now)
+    assert.equal(current.view.role, role)
+    assert.equal(current.view.pending, true)
+    await partners(
+      db,
+      who,
+      { mode: 'personal', orgId: report.id, version: current.version, cmd: join },
+      now,
+    )
+    assert.equal((await revenue(db, who, { mode: 'personal' })).reports.length, 0)
+  }
+  const after = (await revenue(db, actor, { mode: 'personal' }, {}, now)).reports[0]
+  assert.equal(after.setup.joined, 1)
+  assert.equal(after.setup.invites, 0)
+  assert.equal(after.setup.reviewers, 0)
+})
+
+test('Renewal changes preserve allowance, reject old terms and stop during disputes', () => {
+  const o = newOrg('Sample', true, now)
+  const send = (cmd, at = now) => localAction(o, cmd, 'sample', at)
+  send({ type: 'invoice', plan: 'team' })
+  const b = o.billing.bills[0]
+  send(commandFor('collect', b.id))
+  send(commandFor('stop', b.id))
+  const resume = commandFor('resume', b.id)
+  const dispute = { ...commandFor('dispute', b.id), open: true }
+  send(dispute)
+  assert.throws(() => activeBill(o, now))
+  assert.throws(() => send(resume))
+  assert.throws(() => send(dispute))
+  send({ ...dispute, open: false })
+  send(resume)
+  assert.equal(o.billing.bills.length, 1)
+  assert.equal(activeBill(o, now).uses, 12)
+  assert.equal(report(sample(), o, now).metrics.monthly, 90000)
+  assert.throws(() => send(resume))
+  send(commandFor('stop', b.id))
+  assert.throws(() => send(resume, b.until))
+  assert.equal(report(sample(), o, b.until).metrics.monthly, 0)
+})
+
+test('Stripe renewal changes check the remote term and use distinct retry keys across stop and resume', async () => {
+  const { b, send, fixtures, calls } = paymentSetup('team')
+  Object.assign(b, {
+    paid: now,
+    until: nextMonth(now),
+    subscription: 'sub_example',
+    remoteInvoice: 'in_1',
+  })
+  const sub = (fixtures['subscriptions/sub_example'] = {
+    id: 'sub_example',
+    livemode: false,
+    latest_invoice: 'in_1',
+    status: 'active',
+    cancel_at_period_end: true,
+  })
+  await send('stop')
+  const key = calls.at(-1).options.headers['Idempotency-Key']
+  sub.status = 'canceled'
+  await assert.rejects(send('resume'))
+  sub.status = 'active'
+  sub.latest_invoice = 'in_2'
+  await assert.rejects(send('resume'))
+  sub.latest_invoice = 'in_1'
+  const change = async (url, options) => {
+    if (options.method === 'POST') {
+      assert.equal(new URLSearchParams(options.body).get('cancel_at_period_end'), 'false')
+      return Response.json({ ...sub, cancel_at_period_end: false })
+    }
+    return Response.json(sub)
+  }
+  const org = newOrg('Cycle', false, now)
+  org.billing = { bills: [b], distributions: [] }
+  await stripeAction(org, commandFor('resume', b.id), stripeFixture, 'a', now, change)
+  assert.equal(b.stop, false)
+  await send('stop')
+  assert.notEqual(calls.at(-1).options.headers['Idempotency-Key'], key)
+  const lastKey = calls.at(-1).options.headers['Idempotency-Key']
+  b.charge = 'ch_example'
+  sub.cancel_at_period_end = false
+  await send('sync')
+  assert.equal(b.stop, false)
+  const revision = b.renewalEdits
+  await send('sync')
+  assert.equal(b.renewalEdits, revision)
+  sub.cancel_at_period_end = true
+  await send('stop')
+  assert.notEqual(calls.at(-1).options.headers['Idempotency-Key'], lastKey)
+})
+
+test('Sandbox verification excludes personal details, blocks pending accounts, and rechecks on a new transfer', async () => {
+  const { o, b, fixtures, send, fetchStub, session, calls } = paymentSetup()
+  const dest = fixtures['accounts/acct_fixture']
+  dest.email = 'private@example.org'
+  const result = await inspectRecipient(stripeFixture, 'a', now, fetchStub)
+  assert(ready(result))
+  assert(!JSON.stringify(result).includes(dest.email))
+  await assert.rejects(inspectRecipient(stripeFixture, 'b', now, fetchStub))
+  dest.id = 'acct_mismatch'
+  await assert.rejects(inspectRecipient(stripeFixture, 'a', now, fetchStub))
+  dest.id = 'acct_fixture'
+  dest.requirements.currently_due = ['owner.address']
+  await send('checkout')
+  Object.assign(session, { status: 'complete', payment_status: 'paid' })
+  await send('sync')
+  const run = { id: 'exp1', ticket: 'Q', bill: b.id, score: { accept: true } }
+  o.runs.push(run)
+  fixtures['transfers?transfer_group=WU_exp1'] = { has_more: false, data: [] }
+  await send('distribute', run.id)
+  assert(!ready(o.billing.recipient))
+  assert(!JSON.stringify(o.billing.recipient).includes('owner.address'))
+  assert.equal(o.billing.distributions.length, 0)
+  assert(!calls.some((c) => c.path === 'transfers'))
+  dest.requirements.currently_due = []
+  dest.capabilities.transfers = 'inactive'
+  assert(!ready(await inspectRecipient(stripeFixture, 'a', now, fetchStub)))
+  dest.capabilities.transfers = 'active'
+  dest.payouts_enabled = false
+  assert(!ready(await inspectRecipient(stripeFixture, 'a', now, fetchStub)))
+})
+
+test('Scheduled checks require both switches, use only provider reads, freeze failed checks and recover once', async (t) => {
+  const db = await dbTest(t)
+  const env = { ...stripeFixture, WEBUME_TEST_RECONCILE: 'enabled' }
+  const { session, charge, fetchStub, calls } = paymentSetup()
+  const state = () => load(db, partition(actor.userId, 'personal'))
+  const request = async (cmd, orgId) =>
+    revenue(
+      db,
+      actor,
+      { cmd, mode: 'personal', orgId, version: (await state()).version },
+      env,
+      now,
+      fetchStub,
+    )
+  const result = await request({ ...launchCustomer, plan: 'pilot' })
+  const id = result.selected
+  const bill = result.reports[0].bills[0]
+  session.client_reference_id = bill.id
+  await request(commandFor('checkout', bill.id), id)
+  Object.assign(session, { status: 'complete', payment_status: 'paid' })
+  assert.equal(await scheduledChecks(db, env, now, fetchStub), 0)
+  await request({ type: 'automatic', enabled: true }, id)
+  assert.equal(await scheduledChecks(db, stripeFixture, now, fetchStub), 0)
+  const n = calls.length
+  assert.equal(await scheduledChecks(db, env, now, fetchStub), 1)
+  const paid = await state()
+  assert.equal(paid.data.organizations[0].billing.bills[0].paid, now)
+  assert.equal(await scheduledChecks(db, env, now + 1000, fetchStub), 0)
+  assert.equal((await state()).version, paid.version)
+  const later = now + 6 * 3600000
+  charge.amount = 1
+  assert.equal(await scheduledChecks(db, env, later, fetchStub), 1)
+  const failed = (await state()).data.organizations[0]
+  assert.equal(failed.billing.scan.failed, 1)
+  assert.equal(failed.billing.bills[0].checked, now)
+  assert.throws(() => activeBill(failed, later))
+  charge.amount = 50000
+  assert.equal(await scheduledChecks(db, env, later + 900000, fetchStub), 1)
+  const repaired = (await state()).data.organizations[0]
+  assert.equal(activeBill(repaired, later + 900000).id, bill.id)
+  charge.amount_refunded = 12500
+  const manual = await request({ type: 'reconcile', dueOnly: false }, id)
+  assert.equal(manual.reports[0].metrics.refunds, 12500)
+  assert.equal(manual.reports[0].bills.length, 1)
+  assert(calls.slice(n).every((c) => c.options.method === 'GET'))
+  assert.equal((await load(db, partition(actor.userId, 'sample'))).version, 0)
+})
+
+test('Batch reconciliation isolates a failed response and protects previously verified money', async () => {
+  const { o, b, session, send, fetchStub } = paymentSetup()
+  await send('checkout')
+  Object.assign(session, { status: 'complete', payment_status: 'paid' })
+  await send('sync')
+  const otherBill = { ...b, id: 'different', charge: 'ch_other' }
+  o.billing.bills.unshift(otherBill)
+  const scanAt = now + day
+  await sweep(o, 'a', stripeFixture, scanAt, fetchStub, false)
+  assert.deepEqual(o.billing.scan, { at: scanAt, verified: 1, failed: 1 })
+  assert.equal(o.billing.bills[0].failedAt, scanAt)
+  assert.equal(o.billing.bills[1].checked, scanAt)
+  assert.equal(o.billing.bills[1].failedAt, undefined)
+  assert.equal(o.billing.bills[0].cents, 50000)
+})
+
+test('Ledger checks detect orphaned royalties and duplicate transfers independently of revenue totals', async (t) => {
+  const db = await dbTest(t)
+  await revenue(db, actor, { mode: 'sample', cmd: practice, version: 0 }, {}, now)
+  const s = (await load(db, partition(actor.userId, 'sample'))).data
+  const o = s.organizations.find((o) => o.id === 'demo-coast')
+  assert.deepEqual(ledgerIssues(s, o, 2500), [])
+  const run = o.runs.find((x) => x.score.accept)
+  const d = { run: run.id, bill: run.bill, cents: 2500, ref: 'SIM', at: now }
+  o.billing.distributions.push(d, { ...d })
+  assert(ledgerIssues(s, o, 2500).includes('Unexpected or duplicate distribution'))
+  s.credits = s.credits.filter((c) => c.id !== run.id)
+  assert(ledgerIssues(s, o, 2500).includes('Credit and review disagree'))
 })

@@ -1,3 +1,5 @@
+import type { Actor } from './store.ts'
+import { checks } from './operations.ts'
 import { change, newOrg, type Organization } from './partners.ts'
 import { localAction, type BillingCommand } from './billing.ts'
 import { check, type Studio, type Mode } from './studio.ts'
@@ -9,10 +11,38 @@ export function prepare(
   orgId: string | undefined,
   cmd: BillingCommand | undefined,
   now: number,
+  owner?: Actor,
 ) {
   s.organizations ??= []
   if (mode === 'sample' && !s.organizations.length)
     s.organizations.push(newOrg('Harbor Packaging', true, now, true))
+  if (cmd?.type === 'onboard') {
+    check(
+      !orgId && s.organizations.length < 12,
+      'Start a new customer from your owner workspace. Limit 12.',
+    )
+    check(
+      !s.organizations.some((o) => o.name.trim().toLowerCase() === cmd.name.toLowerCase()),
+      'Use a different customer name.',
+    )
+    const demo = mode === 'sample'
+    check(!demo || (!cmd.reader && !cmd.reviewer), 'Sample uses fictional accounts only.')
+    const o = newOrg(cmd.name, demo, now)
+    o.scope = cmd.scope
+    if (demo && o.members[0].qualification) o.members[0].qualification.scope = cmd.scope
+    s.organizations.unshift(o)
+    if (!demo) {
+      check(
+        owner && cmd.reader && cmd.reviewer && cmd.reader !== cmd.reviewer,
+        'Use a different account for each role.',
+      )
+      for (const role of ['reader', 'reviewer'] as const) {
+        change(s, o, undefined, { type: 'invite', role, email: cmd[role]! }, owner, now, mode)
+      }
+    }
+    localAction(o, { type: 'invoice', plan: cmd.plan }, mode, now)
+    return o
+  }
   if (cmd?.type !== 'practice') {
     const o = s.organizations.find((v) => v.id === orgId)
     if (cmd || orgId) check(o, 'Choose an organization you own.')
@@ -117,5 +147,25 @@ export function prepare(
   return o
 }
 export function offlineAction(o: Organization, a: BillingCommand, mode: Mode, now: number) {
-  if (a.type !== 'practice') localAction(o, a, mode, now)
+  if (a.type === 'practice' || a.type === 'onboard') return
+  if (a.type === 'recipient' || a.type === 'reconcile') {
+    check(mode === 'sample', 'Use the configured Stripe sandbox.')
+    const account = (o.billing ??= { bills: [], distributions: [] })
+    if (a.type === 'recipient') {
+      account.recipient = {
+        at: now,
+        details: true,
+        transfers: true,
+        payouts: true,
+        requirements: true,
+      }
+    } else {
+      const list = checks(o, now, !a.dueOnly)
+      check(list.length > 0 && (!a.dueOnly || account.automatic), 'No checks are due.')
+      for (const b of list) b.checked = now
+      account.scan = { at: now, verified: list.length, failed: 0 }
+    }
+    return
+  }
+  localAction(o, a, mode, now)
 }

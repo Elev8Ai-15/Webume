@@ -1,8 +1,10 @@
+import { eligible, inspect, qualified, norm } from './licenses.ts'
+export { eligible } from './licenses.ts'
 import { pilotActions, pilotView, reportChange, type PilotReport } from './pilot.ts'
 import { activeBill, permitted, royalty, left, stage, type Account } from './billing.ts'
 import { marketActions, marketChange, marketView, type Listing, type Order } from './market.ts'
 import { z } from 'zod'
-import { check, findMatch, type Studio, type Ticket, type Case } from './studio.ts'
+import { check, findMatch, type Studio, type Ticket } from './studio.ts'
 import type { Actor } from './store.ts'
 
 const day = 86400000
@@ -117,6 +119,7 @@ type Trial = {
   score?: Ticket['score']
 }
 export type Organization = {
+  scope?: string
   billing?: Account
   orders?: Order[]
   id: string
@@ -128,7 +131,6 @@ export type Organization = {
   log: { at: number; by: string; detail: string }[]
 }
 const uid = () => crypto.randomUUID()
-const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ')
 const ticketKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
 export function newOrg(name: string, demo: boolean, now: number, seed = false): Organization {
   const id = seed ? 'harbor' : uid()
@@ -172,41 +174,6 @@ export function newOrg(name: string, demo: boolean, now: number, seed = false): 
       },
     ],
   }
-}
-export function eligible(c?: Case) {
-  return c?.consent && ['In review', 'Approved'].includes(c.status)
-}
-function qualified(m: Member | undefined, model: string, now: number) {
-  return !!(
-    m &&
-    m.joined &&
-    !m.removed &&
-    m.role === 'reviewer' &&
-    m.qualification &&
-    m.qualification.until > now &&
-    norm(m.qualification.scope) === norm(model)
-  )
-}
-function inspect(s: Studio, o: Organization, g: Grant, now: number, existing = false) {
-  const c = s.cases.find((c) => c.id === g.source && c.version === g.revision)
-  if (g.revoked) return 'Revoked'
-  if (!c || !eligible(c)) return 'Source unavailable'
-  if (g.decision && !g.decision.accept) return 'Returned'
-  if (g.license && g.license.until <= now) return 'Expired'
-  if (
-    !qualified(
-      o.members.find((m) => m.id === g.expert),
-      c.model,
-      now,
-    )
-  )
-    return 'Expert unavailable'
-  if (o.paused) return 'Paused'
-  if (!g.decision) return 'Awaiting review'
-  if (c.status !== 'Approved') return 'Source unavailable'
-  if (!g.license) return 'Ready to license'
-  if (!existing && g.license.used >= g.license.limit) return 'Limit reached'
-  return 'Active'
 }
 export function change(
   s: Studio,
