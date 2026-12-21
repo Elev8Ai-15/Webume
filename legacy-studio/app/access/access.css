@@ -278,3 +278,38 @@
   font: 2.55rem var(--serif);
   color: var(--gold);
 }
+.named-seats summary {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--gold);
+  flex-wrap: wrap;
+}
+.named-seats summary::after {
+  content: '+';
+  margin-left: auto;
+  font-size: 1.2rem;
+}
+.named-seats[open] summary::after {
+  content: '−';
+}
+.named-seats summary span {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.named-seats summary + div {
+  margin-top: 1.1rem;
+}
+.seat-form {
+  display: grid;
+  grid-template-columns: minmax(155px, 1fr) minmax(175px, 1.6fr) auto;
+  align-items: end;
+  gap: 16px;
+}
+@media (max-width: 740px) {
+  .seat-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

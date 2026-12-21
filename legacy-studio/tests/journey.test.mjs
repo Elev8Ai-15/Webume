@@ -93,6 +93,7 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   const { createRoot } = await import('react-dom/client')
   const Home = (await import('../app/page.tsx')).default
   const Room = (await import('../app/interview/room.tsx')).default
+  const Launch = (await import('../app/launch/desk.tsx')).default
   const Access = (await import('../app/access/desk.tsx')).default
   const Dashboard = (await import('../app/revenue/dashboard.tsx')).default
   const Market = (await import('../app/marketplace/storefront.tsx')).default
@@ -120,19 +121,21 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
     root = createRoot(one('#root'))
     root.render(
       React.createElement(
-        path.startsWith('/access')
-          ? Access
-          : path.startsWith('/marketplace')
-            ? Market
-            : path.startsWith('/revenue')
-              ? Dashboard
-              : path.startsWith('/partners')
-                ? Hub
-                : path.startsWith('/interview')
-                  ? Room
-                  : path.startsWith('/stories')
-                    ? Stories
-                    : Home,
+        path.startsWith('/launch')
+          ? Launch
+          : path.startsWith('/access')
+            ? Access
+            : path.startsWith('/marketplace')
+              ? Market
+              : path.startsWith('/revenue')
+                ? Dashboard
+                : path.startsWith('/partners')
+                  ? Hub
+                  : path.startsWith('/interview')
+                    ? Room
+                    : path.startsWith('/stories')
+                      ? Stories
+                      : Home,
       ),
     )
     await settle()
@@ -1128,6 +1131,42 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   await click('Confirm retirement')
   has('Retired contribution')
   has('Distributed')
+  await mount('/launch?mode=sample')
+  has('Catch a payment issue')
+  await click('Start pilot drill')
+  has('Transfer needs review')
+  has('Test transfer needs reconciliation')
+  await click('Run reconciliation')
+  has('Sample checks passed')
+  has('2 checked · 0 failed')
+  await click('Check sample connection')
+  has('Sample connection checked')
+  await click('Simulate a failed check')
+  has('Transfer needs review')
+  await click('Run reconciliation')
+  await check()
+  has('Automatic checks enabled')
+  await mount('/launch?mode=sample&org=pilot-drill')
+  assert(field('Automatic checks').checked)
+  has('Sample checks passed')
+  await check()
+  has('Automatic checks stopped')
+  await mount('/access?mode=sample&org=pilot-drill')
+  await click('Create named link')
+  has('Named links only')
+  await click('Cancel named link')
+  await click('Confirm cancellation')
+  has('Named link cancelled')
+  await click('Create named link')
+  await mount('/access?mode=sample&org=pilot-drill&as=customer')
+  has('Your customer link works once')
+  await check()
+  await click('Submit request')
+  has('Pending')
+  await mount('/launch?mode=sample&org=pilot-drill')
+  has('Controlled access needs attention')
+  await mount('/launch?mode=personal')
+  assert(!text(document.body).includes('Cedar Supply'))
   console.log(
     'Total labels',
     buttons.size,

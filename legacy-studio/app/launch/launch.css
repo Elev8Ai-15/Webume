@@ -1,0 +1,238 @@
+.launch .stack {
+  gap: 20px;
+}
+.launch .panel,
+.launch-invite,
+.launch-hero {
+  padding: clamp(20px, 2.4vw, 32px);
+  min-width: 0;
+}
+.launch-invite,
+.launch-hero {
+  border: 1px solid #3c4a5c;
+  border-radius: var(--r);
+  background:
+    radial-gradient(ellipse at 10% 0%, #30455a77, transparent 75%),
+    linear-gradient(107deg, #12253a, #111f31 72%, #2d3031);
+}
+.launch-invite > div {
+  max-width: 60ch;
+}
+.launch-invite h2,
+.launch-hero h2 {
+  margin: 8px 0 10px;
+  font-size: clamp(1.8rem, 3.4vw, 2.55rem);
+  line-height: 1.12;
+}
+.launch p {
+  margin: 0;
+  color: #ced8e4;
+}
+.launch small,
+.launch aside span,
+.launch-checks li span,
+.launch dt,
+.launch .launch-foot {
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: #b3c3d6;
+}
+.launch-hero {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(215px, 0.45fr);
+  align-items: center;
+  gap: clamp(18px, 3vw, 42px);
+}
+.launch-hero dl,
+.launch-hero dd {
+  margin: 0;
+}
+.launch-hero dl {
+  padding-left: 24px;
+  border-left: 1px solid #ffffff29;
+}
+.launch-hero dl div + div {
+  margin-top: 11px;
+}
+.launch-hero dd {
+  font-size: 1.25rem;
+  font-family: var(--serif);
+  font-variant-numeric: tabular-nums;
+}
+.launch-dial {
+  width: 156px;
+  aspect-ratio: 1;
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  color: var(--gold);
+}
+.launch-dial svg {
+  width: 100%;
+  position: absolute;
+  transform: rotate(-90deg);
+}
+.launch-dial b {
+  font: 2.5rem/1.1 var(--serif);
+}
+.launch-dial b span {
+  font-size: 1.45rem;
+}
+.launch-dial > span {
+  font-size: 0.88rem;
+  color: var(--fg);
+}
+.launch-choice {
+  display: inline-flex;
+  position: relative;
+}
+.launch-choice select {
+  appearance: none;
+  padding-right: 39px;
+  max-width: 100%;
+}
+.launch-choice svg {
+  pointer-events: none;
+  position: absolute;
+  right: 14px;
+  top: calc(50% - 8px);
+}
+.launch-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.52fr) minmax(300px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.launch .panel h2,
+.launch-issues span {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.launch .panel h2 {
+  font-size: 1.55rem;
+}
+.launch .panel h2 svg,
+.launch-issues svg {
+  color: var(--gold);
+  flex-shrink: 0;
+}
+.launch .pass {
+  color: #78d8be;
+}
+.launch-checks ul {
+  list-style: none;
+  padding: 0;
+  margin: 18px 0 22px;
+}
+.launch-checks li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 13px;
+  padding: 17px 0;
+  border-bottom: 1px solid var(--line);
+}
+.launch-checks li span {
+  display: block;
+  margin-top: 3px;
+}
+.launch-checks li svg {
+  margin-top: 2px;
+  width: 20px;
+  height: 20px;
+}
+.launch-note,
+.launch-history,
+.launch-issues {
+  padding: 15px 18px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: #0c1727;
+}
+.launch-history,
+.launch-issues {
+  display: grid;
+  gap: 6px;
+}
+.launch-issues {
+  background: #3f31243d;
+  border-color: #e2b67055;
+}
+.launch .launch-issues span {
+  color: #f0d6ab;
+}
+.launch .check {
+  line-height: 1.45;
+}
+.launch .launch-foot {
+  text-align: center;
+  margin-top: 10px;
+}
+.launch aside .btn {
+  justify-content: center;
+}
+@media (max-width: 940px) {
+  .launch-hero {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .launch-hero dl {
+    grid-column: 1/-1;
+    display: flex;
+    gap: 18px;
+    justify-content: space-between;
+    border-left: 0;
+    border-top: 1px solid #ffffff29;
+    padding: 16px 0 0;
+  }
+  .launch-hero dl div + div {
+    margin-top: 0;
+  }
+}
+@media (max-width: 790px) {
+  .launch-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 580px) {
+  .launch-hero {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    text-align: center;
+    gap: 14px;
+  }
+  .launch-hero dl {
+    width: 100%;
+    gap: 10px;
+    align-items: end;
+  }
+  .launch-hero dl .line {
+    flex-direction: column;
+    gap: 4px;
+    flex: 1;
+  }
+  .launch .p-head .actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .launch .p-head select {
+    max-width: 56vw;
+  }
+  .launch-dial {
+    width: 134px;
+  }
+  .launch .launch-checks li {
+    grid-template-columns: 20px 1fr;
+    gap: 6px 12px;
+  }
+  .launch-checks li a {
+    grid-column: 2;
+  }
+  .launch .top > .actions .link {
+    display: none;
+  }
+  .launch .top .brand {
+    font-size: 1.35rem;
+  }
+}

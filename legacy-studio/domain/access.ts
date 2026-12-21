@@ -21,6 +21,15 @@ export const enrollmentRequest = z
     cmd: z
       .discriminatedUnion('type', [
         z.object({ type: z.literal('showcase'), confirm }).strict(),
+        z
+          .object({
+            type: z.literal('reserve'),
+            email: z.string().trim().email().toLowerCase().max(200),
+            role,
+            confirm,
+          })
+          .strict(),
+        z.object({ type: z.literal('cancelSeat'), id, confirm }).strict(),
         z.object({ type: z.literal('open'), confirm }).strict(),
         z.object({ type: z.literal('close'), confirm }).strict(),
         z
@@ -101,10 +110,15 @@ export type Application = {
   destination?: string
   verification?: RecipientCheck
 }
+type Reservation = { code: string; email: string; role: Role; expires: number }
 export type Enrollment = {
+  reservations?: Reservation[]
   gate?: { code: string; expires: number }
   applications: Application[]
   probe?: number
+}
+export function reservedSeats(o: Organization, now: number) {
+  return o.enrollment?.reservations?.filter((x) => x.expires > now) ?? []
 }
 export function sampleApplicant(as: Role): Actor {
   return { userId: 'sample-' + as, email: as + '@example.org', fullName: null }
@@ -168,12 +182,54 @@ export function accessChange(
     log(status + ' · ' + a.role + ' · ' + a.email)
   }
   check(
-    !o.paused || ['close', 'revoke', 'withdraw', 'retire'].includes(cmd.type),
+    !o.paused || ['close', 'revoke', 'withdraw', 'retire', 'cancelSeat'].includes(cmd.type),
     'This organization is paused.',
   )
   if (!visitor) {
     switch (cmd.type) {
+      case 'reserve': {
+        check(
+          !e.gate || e.gate.expires <= now,
+          'Close general registration before reserving places.',
+        )
+        const seats = reservedSeats(o, now)
+        check(
+          !demo || cmd.email === sampleApplicant(cmd.role).email,
+          'Use the sample account for this role.',
+        )
+        check(
+          !seats.some((x) => x.email === cmd.email) &&
+            !e.applications.some((x) => x.email === cmd.email) &&
+            !o.members.some((x) => x.email === cmd.email),
+          'This email already has a reservation, application or team role.',
+        )
+        check(
+          e.applications.length + seats.length < 40,
+          'This pilot has reached its registration limit.',
+        )
+        delete e.gate
+        e.reservations = [
+          { code: uid(), email: cmd.email, role: cmd.role, expires: now + 7 * 86400000 },
+          ...seats,
+        ]
+        log('Reserved a named ' + cmd.role + ' link for seven days')
+        return
+      }
+      case 'cancelSeat': {
+        check(
+          e.reservations?.some((x) => x.code === cmd.id),
+          'This reservation is no longer available.',
+        )
+        e.reservations = reservedSeats(o, now).filter((x) => x.code !== cmd.id)
+        log('Cancelled a named registration link')
+        return
+      }
       case 'open':
+        check(
+          !reservedSeats(o, now).length,
+          'Cancel outstanding named links before opening general registration.',
+        )
+        delete e.reservations
         e.gate = { code: uid(), expires: now + 7 * 86400000 }
         log('Opened registration for seven days')
         return
@@ -220,7 +276,12 @@ export function accessChange(
   const a = applicantFor(o, visitor)
   if (cmd.type === 'apply') {
     const email = visitor.email.toLowerCase()
-    check(e.gate && e.gate.expires > now, 'Registration is closed.')
+    const seat = reservedSeats(o, now).find((x) => x.email === email)
+    check(
+      (seat && seat.role === cmd.role) ||
+        (e.gate && e.gate.expires > now && !reservedSeats(o, now).length),
+      'Registration is closed for this account or role.',
+    )
     check(
       !demo || sampleApplicant(cmd.role).userId === visitor.userId,
       'Use the matching sample role.',
@@ -234,6 +295,7 @@ export function accessChange(
       'An organization role already exists for this account. Open Organizations.',
     )
     check(e.applications.length < 40, 'This pilot has reached its registration limit.')
+    if (seat) e.reservations = reservedSeats(o, now).filter((x) => x.code !== seat.code)
     e.applications.unshift({
       id: uid(),
       email,
@@ -264,7 +326,12 @@ export function accessChange(
       o.members.length < 40 && o.members.filter((m) => !m.removed).length < 15,
       'This team has reached its membership limit.',
     )
-    const m = { id: uid(), email: a.email, role: 'reader' as const, expires: now + 7 * 86400000 }
+    const m = {
+      id: uid(),
+      email: a.email,
+      role: 'reader' as const,
+      expires: now + 7 * 86400000,
+    }
     o.members.push(m)
     change(s, o, m, { type: 'join', confirm: true }, visitor, now, demo ? 'sample' : 'personal')
     a.member = m.id
@@ -289,7 +356,13 @@ export function accessChange(
     return
   }
   check(demo && cmd.type === 'verify', 'This action is unavailable.')
-  a.verification = { at: now, details: true, transfers: true, payouts: true, requirements: true }
+  a.verification = {
+    at: now,
+    details: true,
+    transfers: true,
+    payouts: true,
+    requirements: true,
+  }
   log('Simulated contributor checks')
 }
 
@@ -316,8 +389,11 @@ export function accessView(o: Organization, visitor: Actor | undefined, now: num
   })
   if (visitor) {
     const a = applicantFor(o, visitor)
+    const seat = reservedSeats(o, now).find((x) => x.email === visitor.email.toLowerCase())
     return {
       ...common,
+      open: open || !!(seat && !o.paused),
+      reservedRole: seat?.role,
       kind: 'applicant' as const,
       email: visitor.email,
       application: a ? project(a) : undefined,
@@ -326,6 +402,7 @@ export function accessView(o: Organization, visitor: Actor | undefined, now: num
   return {
     ...common,
     kind: 'admin' as const,
+    seats: reservedSeats(o, now),
     gate,
     probe: e?.probe,
     rows: e?.applications.map(project) ?? [],

@@ -11,6 +11,7 @@ import {
   plans,
   recordDistribution,
   royalty,
+  type Distribution,
   type Bill,
   type BillingCommand,
 } from './billing.ts'
@@ -93,6 +94,7 @@ const transferSchema = obj.extend({
   source_transaction: z.string(),
   transfer_group: z.string(),
   amount_reversed: z.literal(0),
+  reversed: z.literal(false).optional(),
 })
 function safeId(s: string | undefined | null, prefix: string) {
   check(s && s.startsWith(prefix) && /^[a-zA-Z0-9_]+$/.test(s), 'Invalid Stripe test reference.')
@@ -129,6 +131,14 @@ export function stripeClient(env: TestSettings, request: typeof fetch) {
     )
     return parsed.data
   }
+}
+
+export async function probeSandbox(env: TestSettings, owner: string, request: typeof fetch) {
+  check(access(env, owner).checkout, 'Sandbox unavailable.')
+  await stripeClient(env, request)(
+    'balance',
+    z.object({ object: z.literal('balance'), livemode: z.literal(false) }),
+  )
 }
 
 export async function inspectRecipient(
@@ -169,6 +179,42 @@ export async function inspectRecipient(
       !r.past_due.length &&
       !r.pending_verification.length,
   }
+}
+// A read after distribution must still match its original charge, author and comparison.
+// Never repair a missing or reversed transfer by issuing another transfer.
+export async function inspectTransfer(
+  o: Organization,
+  d: Distribution,
+  env: TestSettings,
+  userId: string,
+  request: typeof fetch,
+) {
+  const run = o.runs.find((r) => r.id === d.run)
+  const b = o.billing?.bills.find((bill) => bill.id === d.bill)
+  const by = payee(o, d.run)
+  const destination = by ? by.destination : env.STRIPE_TEST_DESTINATION
+  check(
+    access(env, userId).checkout &&
+      run?.score?.accept &&
+      run.bill === d.bill &&
+      b?.provider === 'stripe' &&
+      b.paid &&
+      b.charge &&
+      d.cents === royalty &&
+      destination &&
+      (!by ||
+        (env.WEBUME_TEST_CONNECT === 'enabled' && destination !== env.STRIPE_TEST_DESTINATION)),
+    'Cannot check this test distribution.',
+  )
+  const t = await stripeClient(env, request)('transfers/' + safeId(d.ref, 'tr_'), transferSchema)
+  check(
+    t.id === d.ref &&
+      t.amount === d.cents &&
+      t.destination === destination &&
+      t.source_transaction === b.charge &&
+      t.transfer_group === 'WU_' + run.id,
+    'Transfer needs review.',
+  )
 }
 export async function stripeAction(
   o: Organization,

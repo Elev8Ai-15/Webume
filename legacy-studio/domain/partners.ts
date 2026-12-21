@@ -29,7 +29,13 @@ export const action = z.discriminatedUnion('type', [
     .strict(),
   z.object({ type: z.literal('join'), confirm }).strict(),
   z
-    .object({ type: z.literal('qualify'), id, scope: field(75), reference: field(180, 5), confirm })
+    .object({
+      type: z.literal('qualify'),
+      id,
+      scope: field(75),
+      reference: field(180, 5),
+      confirm,
+    })
     .strict(),
   z.object({ type: z.literal('remove'), id }).strict(),
   z.object({ type: z.literal('request'), source: id, expert: id, confirm }).strict(),
@@ -230,6 +236,7 @@ export function change(
       )
       check(
         a.email !== user.email.toLowerCase() &&
+          !o.enrollment?.reservations?.some((x) => x.expires > now && x.email === a.email) &&
           !o.enrollment?.applications.some(
             (x) => x.email === a.email && ['Pending', 'Approved'].includes(x.status),
           ) &&
@@ -610,7 +617,12 @@ export function project(
   const plan = o.billing?.bills.find((b) => !b.voided)
   const usage =
     plan && (owner || ready)
-      ? { uses: plan.uses, remaining: left(o, plan), until: plan.until, state: stage(plan, o, now) }
+      ? {
+          uses: plan.uses,
+          remaining: left(o, plan),
+          until: plan.until,
+          state: stage(plan, o, now),
+        }
       : undefined
   return {
     usage,

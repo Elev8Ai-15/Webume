@@ -1,10 +1,11 @@
 // The same transport rules apply to all state-changing Webume routes.
-export type Intent = 'studio' | 'partners' | 'revenue' | 'access' | 'call'
+export type Intent = 'studio' | 'partners' | 'revenue' | 'access' | 'launch' | 'call'
 const limits: Record<Intent, number> = {
   studio: 1500000,
   partners: 16000,
   revenue: 3000,
   access: 18000,
+  launch: 1400,
   call: 256,
 }
 export class RequestProblem extends Error {

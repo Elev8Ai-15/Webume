@@ -276,6 +276,9 @@ export default function Dashboard() {
             Webume
           </a>
           <div className="actions">
+            <a className="link" href={'/launch?mode=' + mode + (r ? '&org=' + r.id : '')}>
+              Launch desk
+            </a>
             <a href={home} className="link">
               Studio
             </a>

@@ -45,6 +45,7 @@ export function ledgerIssues(s: Studio, o: Organization, amount: number) {
     refs = new Set<string>(),
     charges = new Set<string>()
   for (const d of o.billing?.distributions ?? []) {
+    if (d.failedAt) issues.add('Test transfer needs reconciliation')
     const r = o.runs.find((r) => r.id === d.run)
     if (
       !r?.score?.accept ||

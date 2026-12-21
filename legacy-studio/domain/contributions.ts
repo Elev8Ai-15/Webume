@@ -93,7 +93,8 @@ export function releaseView(o: Organization, a: Application) {
     const trial = o.runs.find((x) => x.id === credit.id)
     const bill = o.billing?.bills.find((x) => x.id === trial?.bill)
     const d = o.billing?.distributions.find((x) => x.run === credit.id)
-    const blocked = !bill?.paid || bill.refunded || bill.disputed || bill.voided || bill.failedAt
+    const blocked =
+      d?.failedAt || !bill?.paid || bill.refunded || bill.disputed || bill.voided || bill.failedAt
     const status = d
       ? blocked
         ? 'Review recovery'
@@ -113,7 +114,19 @@ export function releaseView(o: Organization, a: Application) {
   const { id, title, model, symptom, clue, cause, evidence, limits, version, status, note } =
     current
   return {
-    current: { id, title, model, symptom, clue, cause, evidence, limits, version, status, note },
+    current: {
+      id,
+      title,
+      model,
+      symptom,
+      clue,
+      cause,
+      evidence,
+      limits,
+      version,
+      status,
+      note,
+    },
     requested: !!g && !g.revoked,
     license:
       g?.license && !g.revoked && status === 'Approved'

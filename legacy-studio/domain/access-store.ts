@@ -5,6 +5,7 @@ import {
   applicantFor,
   enrollmentRequest,
   sampleApplicant,
+  reservedSeats,
 } from './access.ts'
 import { commit, Conflict, load, partition, type Actor } from './store.ts'
 import { check } from './studio.ts'
@@ -54,15 +55,27 @@ export async function enroll(
     s.organizations.push(newOrg('Harbor Packaging', true, now, true))
   let o = target ? s.organizations.find((x) => x.id === target) : s.organizations[0]
   check(!target || o, 'Choose an available organization.')
-  if (code)
+  if (code) {
+    const gate = o?.enrollment?.gate
+    const valid =
+      o &&
+      reservedSeats(o, now).some((x) => x.code === code && x.email === actor.email.toLowerCase())
     check(
-      o?.enrollment?.gate?.code === code && o.enrollment.gate.expires > now && !o.paused,
-      'Registration is closed.',
+      o &&
+        !o.paused &&
+        (valid || (gate?.code === code && gate.expires > now && !reservedSeats(o, now).length)),
+      'This registration is unavailable for your account or the link expired.',
     )
+  }
   if (entry) check(o && applicantFor(o, actor)?.id === entry, 'This request is not available.')
   let redirect: string | undefined
   if (cmd) {
     check(o && target, 'Select an organization first.')
+    if (cmd.type === 'reserve')
+      check(
+        !visitor && (demo || cmd.email !== actor.email.toLowerCase()),
+        'Use a different account for each role.',
+      )
     if (cmd.type === 'apply') check(demo || code, 'Use a current registration link.')
     if (cmd.type === 'showcase') {
       check(demo && !visitor, 'The walkthrough is only available to sample owners.')
@@ -71,7 +84,7 @@ export async function enroll(
       check(JSON.stringify(s).length < 596000 && o.log.length < 798, 'Pilot storage limit reached.')
       redirect = await connectTest(o, owner, visitor, cmd, env, now, request)
     } else accessChange(s, o, visitor, cmd, now, demo)
-    if (!['revoke', 'close', 'withdraw', 'retire'].includes(cmd.type))
+    if (!['revoke', 'close', 'withdraw', 'retire', 'cancelSeat'].includes(cmd.type))
       check(
         JSON.stringify(s).length < 600000 && o.log.length <= 800,
         'Pilot storage limit reached.',
@@ -82,7 +95,11 @@ export async function enroll(
         : cmd.type === 'withdraw' || cmd.type === 'revoke'
           ? 'remove'
           : 'access.' + cmd.type
-    await commit(db, space, current.version, current.data, s, { type: 'partners', action, org: o })
+    await commit(db, space, current.version, current.data, s, {
+      type: 'partners',
+      action,
+      org: o,
+    })
   }
   const applications =
     demo || visitor

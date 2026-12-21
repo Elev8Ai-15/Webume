@@ -20,6 +20,7 @@ import {
   BriefcaseBusiness,
   BookOpenCheck,
   Store,
+  ListChecks,
   Users,
 } from 'lucide-react'
 import {
@@ -325,7 +326,11 @@ export default function Home() {
             <div className="wrap dash">
               <div className="stats panel">
                 {[
-                  { title: 'Career chapters', num: db.chapters.length, icon: BriefcaseBusiness },
+                  {
+                    title: 'Career chapters',
+                    num: db.chapters.length,
+                    icon: BriefcaseBusiness,
+                  },
                   {
                     title: 'Knowledge cases',
                     num: db.cases.filter((c) => c.status !== 'Withdrawn').length,
@@ -386,6 +391,14 @@ export default function Home() {
                     <small>Packages, payments and royalties.</small>
                   </span>
                   <span>Open revenue</span>
+                </a>
+                <a href={'/launch?mode=' + mode} className="story-banner">
+                  <ListChecks aria-hidden="true" size={22} />
+                  <span>
+                    <b>Launch desk</b>
+                    <small>Check pilot readiness and reconcile test payments.</small>
+                  </span>
+                  <span>Review pilot</span>
                 </a>
                 <a href={'/access?mode=' + mode} className="story-banner access-banner">
                   <Users aria-hidden="true" size={22} />

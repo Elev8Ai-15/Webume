@@ -33,11 +33,28 @@ export type Bill = {
   renewalEdits?: number
   subscriptionState?: string
 }
-export type Distribution = { run: string; bill: string; at: number; cents: number; ref: string }
+export type Distribution = {
+  run: string
+  bill: string
+  at: number
+  cents: number
+  ref: string
+  checked?: number
+  failedAt?: number
+}
+export type BatchResult = {
+  at: number
+  trigger: 'manual' | 'automatic' | 'scheduled'
+  invoices: number
+  transfers: number
+  failed: number
+}
 export type Account = {
   bills: Bill[]
   distributions: Distribution[]
   automatic?: boolean
+  audit?: BatchResult
+  lastScheduled?: number
   scan?: { at: number; verified: number; failed: number }
   recipient?: RecipientCheck
 }
@@ -311,15 +328,16 @@ export function report(s: Studio, o: Organization, now: number) {
     const credit = (by?.vault ?? s).credits.find((v) => v.id === r.id)
     if (!b?.paid || !g || !credit || credit.source !== g.source) return []
     const d = account.distributions.find((v) => v.run === r.id)
-    const status = held(b)
-      ? d
-        ? 'Review recovery'
-        : 'On hold'
-      : d
-        ? 'Distributed'
-        : !routed(by, b.provider === 'sample') || (by && o.paused)
-          ? 'On hold'
-          : 'Ready'
+    const status =
+      held(b) || d?.failedAt
+        ? d
+          ? 'Review recovery'
+          : 'On hold'
+        : d
+          ? 'Distributed'
+          : !routed(by, b.provider === 'sample') || (by && o.paused)
+            ? 'On hold'
+            : 'Ready'
     return [
       {
         run: r.id,

@@ -2,6 +2,12 @@
 
 The access desk manages applications per organization. Webume uses the existing site sign-in. The hosted pilot remains owner-only. A registration link works only for a person who already has site access. The application sends no invitations, changes no hosting permissions and collects no passwords.
 
+## Reserve a named link
+
+For a controlled pilot, keep general registration closed. Under **Named registration links**, choose a role, enter the participant’s sign-in email and select **Create named link**. A named link works for one application, one email and one role for seven days. The applicant must already have site access. Share the link only with its intended recipient. In Sample the address is fictional and the matching role switch opens the form.
+
+The server checks email and role, consumes the link when the application saves and leaves the request pending for approval. The participant can return through **My requests**. Cancel individual unused links at any time. General registration and named links cannot be active together. A reservation uses one of the 40 application places, with no membership until approval and activation. The [Launch desk](LAUNCH.md) reports pending requests and general registration status.
+
 ## Try both sides in Sample
 
 1. Open `/access?mode=sample` from **Pilot access** on the home page. Select a sample organization, then choose **Open registration**.

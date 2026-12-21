@@ -173,7 +173,7 @@ export function Participant({
   submit: Submit
 }) {
   const a = v.application
-  const [role, select] = useState(as ?? 'customer')
+  const [role, select] = useState(v.reservedRole ?? as ?? 'customer')
   const customer = (a?.role ?? role) === 'customer'
   const mode = demo ? 'sample' : 'personal'
   return (
@@ -207,7 +207,11 @@ export function Participant({
                       ? demo
                         ? 'Switch to Owner and open registration first.'
                         : 'Ask the owner for a current registration link.'
-                      : 'Choose how you want to participate. The owner reviews every request.'}
+                      : v.reservedRole
+                        ? 'Your ' +
+                          v.reservedRole +
+                          ' link works once. The owner reviews your request before access begins.'
+                        : 'Choose how you want to participate. The owner reviews every request.'}
           </p>
         </div>
       </section>
@@ -228,7 +232,7 @@ export function Participant({
             }}
           >
             <h2>{customer ? 'Customer' : 'Contributor'} registration</h2>
-            {!demo && (
+            {!demo && !v.reservedRole && (
               <label>
                 Participation
                 <select

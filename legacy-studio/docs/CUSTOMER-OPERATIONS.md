@@ -26,7 +26,7 @@ The two seven-day invitations are internal records. The app sends no email and c
 
 ## Optional scheduled worker
 
-The hosted pilot has no scheduled trigger, webhook or connected Stripe credentials. For a separately managed private Worker, configure the [Stripe test settings](REVENUE.md), a D1 binding named DB, a scheduled trigger such as `*/15 * * * *` and `WEBUME_TEST_RECONCILE=enabled`. Only the configured test owner's personal workspace and opted-in organizations are eligible. Each invocation checks at most three invoices overall, prioritizing organizations with older scans. It sends read requests only, then saves the results with the existing workspace version check. If a concurrent save wins, the next invocation can retry.
+The hosted pilot has no scheduled trigger, webhook or connected Stripe credentials. For a separately managed private Worker, configure the [Stripe test settings](REVENUE.md), a D1 binding named DB, a scheduled trigger such as `*/15 * * * *` and `WEBUME_TEST_RECONCILE=enabled`. Only the configured test owner's personal workspace and opted-in organizations are eligible. Each invocation checks at most three due invoices or previous distributions overall, prioritizing the earliest due records. The [Launch desk](LAUNCH.md) shows the latest completed background batch separately from manual and foreground checks. It sends read requests only, then saves the results with the existing workspace version check. If a concurrent save wins, the next invocation can retry.
 
 ## Verification
 

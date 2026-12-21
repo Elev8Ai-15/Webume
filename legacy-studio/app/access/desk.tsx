@@ -13,6 +13,8 @@ const notices: Record<Action['type'], string> = {
   retire: 'Contribution retired. Access has ended. Previous credits remain on record.',
   showcase:
     'Sample ready. Sam earned one $25 test royalty. Select Contributor to see the statement.',
+  reserve: 'Named link created. It works once for the selected account and role.',
+  cancelSeat: 'Named link cancelled.',
   open: 'Registration is open for seven days.',
   close: 'Registration closed. Existing requests are saved.',
   apply: 'Request sent to the organization owner for review.',
@@ -139,6 +141,11 @@ export default function Desk() {
             Webume
           </a>
           <div className="actions">
+            {v?.kind === 'admin' && (
+              <a className="link" href={'/launch?mode=' + path.mode + '&org=' + v.id}>
+                Launch desk
+              </a>
+            )}
             <a className="link" href={home}>
               Studio
             </a>

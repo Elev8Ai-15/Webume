@@ -14,13 +14,14 @@ export const exampleContribution = {
 }
 
 // Exercise the real review, license and credit rules in a disposable sample organization.
-export function contributionDemo(s: Studio, now: number) {
+export function contributionDemo(s: Studio, now: number, drill = false) {
+  const idForDemo = drill ? 'pilot-drill' : 'contribution-demo'
   check(
-    !s.organizations.some((x) => x.id === 'contribution-demo') && s.organizations.length < 12,
+    !s.organizations.some((x) => x.id === idForDemo) && s.organizations.length < 12,
     'Choose the existing contribution sample or check your organization limit.',
   )
-  const o = newOrg('Juniper Logistics', true, now)
-  o.id = 'contribution-demo'
+  const o = newOrg(drill ? 'Cedar Supply' : 'Juniper Logistics', true, now)
+  o.id = idForDemo
   s.organizations.unshift(o)
   const [reviewer, reader] = o.members
   const visitor = sampleApplicant('contributor')

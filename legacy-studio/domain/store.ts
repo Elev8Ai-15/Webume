@@ -36,7 +36,13 @@ export async function load(db: D1Database, space: string) {
   return { version, data }
 }
 export class Conflict extends Error {}
-type Permit = { token: string; recipient: string; target: string; space: string; expires: number }
+type Permit = {
+  token: string
+  recipient: string
+  target: string
+  space: string
+  expires: number
+}
 export async function commit(
   db: D1Database,
   space: string,
@@ -110,10 +116,30 @@ export async function commit(
   if (cmd.type === 'partners' && JSON.parse(space)[1] === 'personal') {
     const target = 'org:' + cmd.org.id
     // Keep registration and per-account return links in the same transaction as the team.
-    if (cmd.action === 'access.open' || cmd.action === 'access.close') {
+    if (
+      [
+        'access.open',
+        'access.close',
+        'access.reserve',
+        'access.cancelSeat',
+        'access.apply',
+      ].includes(cmd.action)
+    ) {
       const gate = cmd.org.enrollment?.gate
       const link = 'pilot:' + cmd.org.id
       statements.push(q('DELETE FROM invites WHERE space=? AND target=?', space, link))
+      const seats = cmd.org.enrollment?.reservations
+      if (seats?.length)
+        statements.push(
+          q(
+            `INSERT INTO invites(token,space,target,recipient,expires)
+          SELECT 'gate-' || json_extract(value,'$.code'), ?, ?, 'named', json_extract(value,'$.expires')
+          FROM json_each(?)`,
+            space,
+            link,
+            JSON.stringify(seats),
+          ),
+        )
       if (gate)
         statements.push(
           q(

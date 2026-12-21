@@ -1,4 +1,5 @@
 'use client'
+import { NamedSeats } from './seats'
 import { RecordCard } from './vault'
 import { useState } from 'react'
 import {
@@ -148,7 +149,13 @@ export function Admin({
         <div className="gate-copy">
           <span className="gate-label">
             {v.open ? <DoorOpen /> : <LockKeyhole />}
-            {v.paused ? 'Pilot paused' : v.open ? 'Registration open' : 'Registration closed'}
+            {v.paused
+              ? 'Pilot paused'
+              : v.open
+                ? 'Registration open'
+                : v.seats.length
+                  ? 'Named links only'
+                  : 'Registration closed'}
           </span>
           <h2>{v.name}</h2>
           <p>
@@ -158,9 +165,11 @@ export function Admin({
                 ? demo
                   ? 'Switch to Customer or Contributor above to send a fictional request. Return as Owner to review it.'
                   : 'Only signed-in visitors with site access can apply. You review each request before access begins.'
-                : demo
-                  ? 'Open registration, then try both sides of the approval process using fictional accounts.'
-                  : 'Open a seven-day registration window for customers and contributors. No email is sent and site permissions stay the same.'}
+                : v.seats.length
+                  ? 'Only the reserved email and role can submit each request. Cancel unused links below to restore general registration.'
+                  : demo
+                    ? 'Create a named link below for one fictional account, or open general registration to try both roles.'
+                    : 'Use a named link below for one account, or open registration to all site visitors for seven days. No email is sent.'}
           </p>
           {link && (
             <div className="actions gate-link">
@@ -187,7 +196,7 @@ export function Admin({
             </div>
           )}
           <div className="actions">
-            {!v.paused && !v.open && (
+            {!v.paused && !v.open && !v.seats.length && (
               <button className="btn" onClick={() => submit({ type: 'open', confirm: true })}>
                 <DoorOpen size={17} />
                 Open registration
@@ -204,6 +213,7 @@ export function Admin({
           </div>
         </div>
       </section>
+      {!v.open && <NamedSeats seats={v.seats} paused={v.paused} demo={demo} submit={submit} />}
       <div className="gate-columns">
         <section className="panel pad">
           <div className="line">

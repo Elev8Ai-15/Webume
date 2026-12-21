@@ -341,7 +341,8 @@ export function Awards({
           )}
           {a.status === 'Review recovery' && (
             <small className="danger">
-              The payment changed after distribution. Reconcile the earlier transfer separately.
+              Review the payment and its earlier transfer in the Launch desk. No new transfer is
+              needed.
             </small>
           )}
         </article>

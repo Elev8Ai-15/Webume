@@ -1,11 +1,17 @@
 import { z } from 'zod'
-import { access, inspectRecipient, stripeClient, type TestSettings } from './stripe-test.ts'
+import {
+  access,
+  probeSandbox,
+  inspectRecipient,
+  stripeClient,
+  type TestSettings,
+} from './stripe-test.ts'
 import { check } from './studio.ts'
 import { requireContributor, type Action } from './access.ts'
 import type { Organization } from './partners.ts'
 import type { Actor } from './store.ts'
 
-// This sandbox is isolated from the royalty transfer destination. No identity documents or
+// Each contributor has a distinct sandbox destination. No identity documents or
 // bank details travel through Webume. Only the applicant can request their hosted URL.
 export async function connectTest(
   o: Organization,
@@ -20,7 +26,7 @@ export async function connectTest(
   const api = stripeClient(env, request)
   if (cmd.type === 'probe') {
     check(!visitor, 'Only the organization owner can test the connection.')
-    await api('balance', z.object({ object: z.literal('balance'), livemode: z.literal(false) }))
+    await probeSandbox(env, owner, request)
     const e = (o.enrollment ??= { applications: [] })
     e.probe = now
     o.log.unshift({ at: now, by: 'Owner', detail: 'Verified Stripe test connection' })

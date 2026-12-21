@@ -1,5 +1,6 @@
 import { checks } from './operations.ts'
-import { access, stripeAction, type TestSettings } from './stripe-test.ts'
+import { runBatch, type ProviderRead } from './batches.ts'
+import { access, inspectTransfer, stripeAction, type TestSettings } from './stripe-test.ts'
 import { load, commit, partition } from './store.ts'
 import { check, type Studio } from './studio.ts'
 import type { Organization } from './partners.ts'
@@ -14,11 +15,14 @@ export async function sweep(
   request: typeof fetch,
   dueOnly: boolean,
   limit = 3,
+  billId?: string,
 ) {
   check(access(env, owner).checkout, 'Stripe test mode is not configured for this owner.')
   const account = o.billing
   check(account && (!dueOnly || account.automatic), 'Enable automatic checks first.')
-  const list = checks(o, now, !dueOnly).slice(0, limit)
+  const list = checks(o, now, !dueOnly)
+    .filter((b) => !billId || b.id === billId)
+    .slice(0, limit)
   check(list.length, 'No invoices need checking.')
   const scan = { at: now, verified: 0, failed: 0 }
   for (const b of list) {
@@ -50,6 +54,27 @@ export function capacity(data: Studio) {
   )
 }
 
+export function sandboxReader(
+  owner: string,
+  env: TestSettings,
+  now: number,
+  request: typeof fetch,
+): ProviderRead {
+  check(access(env, owner).checkout, 'Connect the Stripe sandbox for this owner first.')
+  return async (item) => {
+    if (item.kind === 'invoice') {
+      await sweep(item.o, owner, env, now, request, false, 1, item.id)
+      return item.o.billing!.scan!.failed === 0
+    }
+    try {
+      await inspectTransfer(item.o, item.transfer, env, owner, request)
+      return true
+    } catch {
+      return false
+    }
+  }
+}
+
 // Optional scheduled entry point for a Worker with a configured cron trigger.
 // No public route, visitor impersonation, provider writes or access to sample data.
 export async function scheduledChecks(
@@ -63,14 +88,14 @@ export async function scheduledChecks(
   const space = partition(owner, 'personal')
   const current = await load(db, space)
   const data = structuredClone(current.data)
-  const due = data.organizations
-    .filter((o) => o.billing?.automatic && checks(o, now).length)
-    .sort((a, b) => (a.billing!.scan?.at ?? 0) - (b.billing!.scan?.at ?? 0))
-  let processed = 0
-  for (const o of due) {
-    if (processed === 3) break
-    processed += await sweep(o, owner, env, now, request, true, 3 - processed)
-  }
+  const { processed } = await runBatch(
+    data,
+    'personal',
+    now,
+    'scheduled',
+    undefined,
+    sandboxReader(owner, env, now, request),
+  )
   if (processed) {
     capacity(data)
     await commit(db, space, current.version, current.data, data, {

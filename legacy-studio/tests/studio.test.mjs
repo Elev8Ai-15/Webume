@@ -26,7 +26,12 @@ const trial = {
   minutes: 13,
   baseline: 'Normal search',
 }
-const approve = (id) => ({ type: 'review', id, accept: true, note: 'Source and evidence checked.' })
+const approve = (id) => ({
+  type: 'review',
+  id,
+  accept: true,
+  note: 'Source and evidence checked.',
+})
 const score = (id) => ({
   type: 'score',
   id,
@@ -215,7 +220,12 @@ test('matched-time medians exclude misses and the reuse metric needs distinct bu
     { ...t, buyer: 'acme', minutes: 23 },
     { ...t, buyer: 'acme', score: { ...t.score, accept: false }, minutes: 1000 },
   ]
-  assert.deepEqual(comparison(items), { paired: 2, usual: '21.0', assisted: '8.0', repeated: 1 })
+  assert.deepEqual(comparison(items), {
+    paired: 2,
+    usual: '21.0',
+    assisted: '8.0',
+    repeated: 1,
+  })
   assert.equal(comparison([]).assisted, null)
 })
 test('story suggestions draw from the author, never evidence or an assumed outcome', () => {
@@ -326,7 +336,11 @@ const testCmd = {
   minutes: 13,
   confirm: true,
 }
-const verdict = { accept: true, confirm: true, note: 'Matched batch A-19 to the closed report.' }
+const verdict = {
+  accept: true,
+  confirm: true,
+  note: 'Matched batch A-19 to the closed report.',
+}
 const join = { type: 'join', confirm: true }
 const qualify = {
   type: 'qualify',
@@ -432,7 +446,14 @@ test('Independent reviewer, licensed locked ticket and exactly one credit with s
   for (const value of [src.chapters[0].company, reader.email, qualify.reference])
     assert(!JSON.stringify(reviewer).includes(value))
   const decision = { type: 'decide', id: g.id, ...verdict }
-  const issue = { type: 'issue', id: g.id, limit: 1, days: 5, agreement: 'AGR-14', confirm: true }
+  const issue = {
+    type: 'issue',
+    id: g.id,
+    limit: 1,
+    days: 5,
+    agreement: 'AGR-14',
+    confirm: true,
+  }
   await assert.rejects(owner(issue))
   await assert.rejects(owner(decision))
   await assert.rejects(act(reader, decision))
@@ -1783,7 +1804,11 @@ test('Stripe sandbox onboarding isolates the assigned destination, validates hos
   let link = 'https://wrong.example.org/setup'
   const stub = async (url, opt) => {
     const path = url.split('/v1/')[1]
-    calls.push({ path, body: new URLSearchParams(opt.body), key: opt.headers['Idempotency-Key'] })
+    calls.push({
+      path,
+      body: new URLSearchParams(opt.body),
+      key: opt.headers['Idempotency-Key'],
+    })
     const responses = {
       balance: { object: 'balance', livemode: false, available: [{ amount: 1234567 }] },
       accounts: account,
@@ -1906,7 +1931,11 @@ test('A returned case gets a distinct revision, cannot be self-approved, listed,
   const request = () =>
     send(undefined, action10('request', { source: a.vault.revisions[0].id, expert: expert.id }))
   const decide = (accept) =>
-    action10('decide', { id: o.grants[0].id, accept, note: 'Check the time on the redacted log.' })
+    action10('decide', {
+      id: o.grants[0].id,
+      accept,
+      note: 'Check the time on the redacted log.',
+    })
   const original = expert.account
   expert.account = applicant.userId
   assert.throws(request)
@@ -2058,4 +2087,270 @@ test('Contributor Stripe test transfers never fall back to owner. Wrong destinat
     accessView(o, sampleApplicant('contributor'), now).application.release.awards[0].status,
     'Distributed',
   )
+})
+
+const reserve12 = (user, role = 'customer') =>
+  action10('reserve', { email: user.email.toUpperCase(), role })
+test('Named seats are bounded to the signed-in email and role, single use, cancellable and private', async (t) => {
+  const { run, admin, code, orgId } = await enrollmentDesk(t)
+  await assert.rejects(admin(reserve12(reader)))
+  await admin(action10('close'))
+  await assert.rejects(admin(reserve12(actor)))
+  const r = (await admin(reserve12(reader))).view.seats[0]
+  await assert.rejects(run(reader, { code }))
+  await assert.rejects(admin(reserve12(reader)))
+  await assert.rejects(admin(action10('open')))
+  const a = (await admin(reserve12(other, 'contributor'))).view.seats[0]
+  await assert.rejects(run(other, { code: r.code }))
+  await assert.rejects(run(reader, { code: r.code }, undefined, r.expires))
+  await assert.rejects(run(reader, { code: r.code }, registration('contributor')))
+  await assert.rejects(run(reader, { code: r.code }, reserve12(other)))
+  const guest = await run(reader, { code: r.code })
+  assert.equal(guest.view.reservedRole, 'customer')
+  assert(!JSON.stringify(guest).includes(a.code) && !JSON.stringify(guest).includes(other.email))
+  const id = (await run(reader, { code: r.code }, registration())).view.application.id
+  await assert.rejects(run(reader, { code: r.code }))
+  assert.equal((await run(reader, { entry: id })).view.application.status, 'Pending')
+  assert.equal((await run(other, { code: a.code })).view.reservedRole, 'contributor')
+  await admin(action10('cancelSeat', { id: a.code }))
+  await assert.rejects(run(other, { code: a.code }))
+  const reopened = await admin(action10('open'))
+  assert.equal(reopened.view.id, orgId)
+  assert(reopened.view.open)
+})
+test('Concurrent named applications serialize, preserving the other link for a retry', async (t) => {
+  const { db, admin, run, mode } = await enrollmentDesk(t)
+  await admin(action10('close'))
+  const first = (await admin(reserve12(reader))).view.seats[0]
+  const latest = await admin(reserve12(other, 'contributor'))
+  const users = [reader, other],
+    seats = [first, latest.view.seats[0]]
+  const jobs = users.map((user, i) =>
+    enroll(
+      db,
+      user,
+      { mode, code: seats[i].code, version: latest.version, cmd: registration(seats[i].role) },
+      {},
+      now,
+    ),
+  )
+  const results = await Promise.allSettled(jobs)
+  const loser = results.findIndex((x) => x.status === 'rejected')
+  assert(loser >= 0 && results[1 - loser].status === 'fulfilled')
+  await run(users[loser], { code: seats[loser].code }, registration(seats[loser].role))
+  const v = (await admin()).view
+  assert.equal(v.rows.length, 2)
+  assert.equal(v.seats.length, 0)
+  for (const [i, user] of users.entries()) await assert.rejects(run(user, { code: seats[i].code }))
+})
+
+import { launch } from '../domain/launch-store.ts'
+import { commit } from '../domain/store.ts'
+import { launchSnapshot } from '../domain/launch.ts'
+const check12 = (type, org = 'pilot-drill') => ({ type, org, confirm: true })
+const drill12 = { type: 'drill', confirm: true }
+test('Launch exercise reconciles a held transfer without reissuing or exposing a ticket, then responds to revoked access and refunds', async (t) => {
+  const db = await dbTest(t)
+  let version = 0
+  const call = async (cmd, at = now) => {
+    const result = await launch(
+      db,
+      actor,
+      { mode: 'sample', version, cmd },
+      stripeFixture,
+      at,
+      () => assert.fail('unexpected provider call'),
+    )
+    version = result.version
+    return result
+  }
+  const start = await call(drill12)
+  assert.equal(start.teams[0].recovery, 2500)
+  assert.equal(start.teams[0].failed, 1)
+  assert(!start.settings.configured)
+  assert(!/JN-401|@example|Sam Green|DEMO-SCOPE|SIM-|ch_example/.test(JSON.stringify(start)))
+  await assert.rejects(call(drill12))
+  await assert.rejects(call(check12('verify', 'unknown')))
+  const ok = await call(check12('verify'))
+  assert.equal(ok.teams[0].passed, 7)
+  assert.equal(ok.teams[0].recovery, 0)
+  assert.equal(ok.batch.processed, 2)
+  assert.equal(
+    (await call(undefined, now + day)).teams[0].tests.find((x) => x.name === 'Sandbox connection')
+      .ok,
+    false,
+  )
+  const otherWorkspace = await launch(db, other, { mode: 'sample' })
+  assert.equal(otherWorkspace.teams.length, 0)
+  await assert.rejects(launch(db, actor, { mode: 'personal', cmd: drill12, version: 0 }))
+  await assert.rejects(
+    launch(db, actor, { mode: 'sample', version: 0, cmd: check12('interrupt') }),
+    Conflict,
+  )
+  const before = version
+  const noWork = await call({ type: 'tick' })
+  assert.equal(noWork.version, before)
+  await call(check12('interrupt'))
+  await call({ ...check12('automatic'), enabled: true })
+  assert.equal((await call({ type: 'tick' }, now + 899999)).batch.processed, 0)
+  const after = await call({ type: 'tick' }, now + 900000)
+  assert.equal(after.teams[0].audit.trigger, 'automatic')
+  assert.equal(after.teams[0].passed, 7)
+  const s = (await load(db, partition('a', 'sample'))).data
+  const o = s.organizations[0]
+  assert.equal(o.billing.distributions.length, 1)
+  localAction(o, commandFor('refund', o.billing.bills[0].id), 'sample', now)
+  assert.equal(launchSnapshot(s, 'sample', 0, now + 900000).teams[0].recovery, 2500)
+  o.members[1].removed = now
+  assert(
+    !launchSnapshot(s, 'sample', 0, now + 900000).teams[0].tests.find(
+      (x) => x.name === 'Reader and reviewer',
+    ).ok,
+  )
+})
+test('Authenticated checks validate the correct Stripe test transfer, flag reversals for both views and recover using only GETs', async (t) => {
+  const db = await dbTest(t)
+  const data = empty(),
+    o = contributionDemo(data, now)
+  const a = o.enrollment.applications[0]
+  const { fixtures, fetchStub, calls, charge } = paymentSetup()
+  a.destination = 'acct_sam'
+  delete o.enrollment.gate
+  const run = o.runs[0],
+    b = o.billing.bills[0]
+  localAction(o, commandFor('distribute', run.id), 'sample', now)
+  b.provider = 'stripe'
+  b.charge = charge.id
+  const d = o.billing.distributions[0]
+  d.ref = 'tr_distributed'
+  const path = 'transfers/' + d.ref
+  const transfer = {
+    id: d.ref,
+    livemode: false,
+    destination: a.destination,
+    amount: 2500,
+    amount_reversed: 0,
+    reversed: false,
+    currency: 'usd',
+    transfer_group: 'WU_' + run.id,
+    source_transaction: charge.id,
+  }
+  fixtures[path] = transfer
+  fixtures.balance = { object: 'balance', livemode: false, available: [{ amount: 1234556 }] }
+  const env = { ...stripeFixture, WEBUME_TEST_CONNECT: 'enabled', WEBUME_TEST_RECONCILE: 'enabled' }
+  const space = partition('a', 'personal')
+  await commit(db, space, 0, empty(), data, { type: 'billing', action: 'seed' })
+  const call = async (cmd, at = now, settings = env) =>
+    launch(
+      db,
+      actor,
+      { mode: 'personal', cmd, version: (await load(db, space)).version },
+      settings,
+      at,
+      fetchStub,
+    )
+  const verify = check12('verify', o.id)
+  await assert.rejects(call(verify, now, {}))
+  await assert.rejects(
+    launch(db, other, { mode: 'personal', cmd: verify, version: 0 }, env, now, fetchStub),
+  )
+  assert.equal(calls.length, 0)
+  const probe = await call(check12('connection', o.id))
+  assert.equal(probe.teams[0].probe, now)
+  assert(!JSON.stringify(probe).includes('1234556'))
+  fixtures.balance.livemode = true
+  assert.equal((await call(check12('connection', o.id))).teams[0].probe, undefined)
+  fixtures.balance.livemode = false
+  await call(check12('connection', o.id))
+  const ok = await call(verify)
+  assert.equal(ok.teams[0].passed, 7)
+  assert(!/acct_sam|tr_distributed|JN-401|@example|ch_example|sk_test/.test(JSON.stringify(ok)))
+  for (const invalid of [
+    { amount_reversed: 1 },
+    { livemode: true },
+    { id: 'tr_wrong' },
+    { source_transaction: 'ch_wrong' },
+    { amount: 1 },
+    { destination: 'acct_fixture' },
+    { transfer_group: 'mismatch' },
+    { reversed: true },
+  ]) {
+    fixtures[path] = { ...transfer, ...invalid }
+    const bad = await call(verify, now + 1000)
+    assert.equal(bad.batch.failed, 1)
+    assert.equal(bad.teams[0].recovery, 2500)
+    const current = (await load(db, space)).data
+    const team = current.organizations[0]
+    assert.equal(report(current, team, now).awards[0].status, 'Review recovery')
+    assert.equal(
+      accessView(team, sampleApplicant('contributor'), now).application.release.awards[0].status,
+      'Review recovery',
+    )
+    assert(ledgerIssues(current, team, 2500).length)
+    assert.equal(team.billing.distributions[0].checked, now)
+  }
+  fixtures[path] = transfer
+  await call({ ...check12('automatic', o.id), enabled: true }, now + 1000)
+  assert.equal(await scheduledChecks(db, env, now + 900000, fetchStub), 0)
+  assert.equal(await scheduledChecks(db, env, now + 901000, fetchStub), 1)
+  const fixed = await call(undefined, now + 901000)
+  assert.equal(fixed.teams[0].scheduledAt, now + 901000)
+  assert.equal(fixed.teams[0].recovery, 0)
+  assert.equal(fixed.teams[0].transferCount, 1)
+  assert(
+    calls.every(
+      (c) =>
+        c.options.method === 'GET' &&
+        c.options.headers.Authorization === 'Bearer ' + env.STRIPE_TEST_SECRET_KEY,
+    ),
+  )
+})
+test('Workspace automatic checks process three eligible records at a time without scanning opted-out teams', async (t) => {
+  const db = await dbTest(t)
+  const s = empty()
+  for (let i = 0; i < 5; i++) {
+    const o = newOrg('Example ' + i, true, now)
+    s.organizations.push(o)
+    localAction(o, { type: 'invoice', plan: 'pilot' }, 'sample', now)
+    localAction(o, commandFor('collect', o.billing.bills[0].id), 'sample', now)
+    o.billing.automatic = i !== 4
+  }
+  await commit(db, partition('a', 'sample'), 0, empty(), s, { type: 'billing', action: 'seed' })
+  const tick = (version) =>
+    launch(db, actor, { mode: 'sample', cmd: { type: 'tick' }, version }, {}, now)
+  const first = await tick(1)
+  assert.equal(first.batch.processed, 3)
+  assert.equal(first.due, 1)
+  const second = await tick(2)
+  assert.equal(second.batch.processed, 1)
+  assert.equal(second.due, 0)
+  assert(!second.teams.find((t) => t.name === 'Example 4').audit)
+  assert.equal((await tick(3)).version, 3)
+})
+
+test('Launch and Revenue show the same invoice totals after a mixed batch', async (t) => {
+  const db = await dbTest(t)
+  const { o, b, fetchStub, charge } = paymentSetup()
+  b.paid = now
+  b.until = now + day
+  b.charge = charge.id
+  o.billing.bills.push({ ...b, id: 'other-bill', charge: 'ch_unavailable' })
+  const data = empty()
+  data.organizations = [o]
+  await commit(db, partition(actor.userId, 'personal'), 0, empty(), data, {
+    type: 'billing',
+    action: 'seed',
+  })
+  const result = await launch(
+    db,
+    actor,
+    { mode: 'personal', version: 1, cmd: check12('verify', o.id) },
+    stripeFixture,
+    now,
+    fetchStub,
+  )
+  assert.deepEqual(result.batch, { processed: 2, failed: 1, teams: 1 })
+  assert.equal(result.teams[0].audit.invoices, 2)
+  const view = await revenue(db, actor, { mode: 'personal' }, stripeFixture, now, fetchStub)
+  assert.deepEqual(view.reports[0].operations.scan, { at: now, verified: 1, failed: 1 })
 })
