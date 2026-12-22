@@ -2354,3 +2354,214 @@ test('Launch and Revenue show the same invoice totals after a mixed batch', asyn
   const view = await revenue(db, actor, { mode: 'personal' }, stripeFixture, now, fetchStub)
   assert.deepEqual(view.reports[0].operations.scan, { at: now, verified: 1, failed: 1 })
 })
+
+import { sales } from '../domain/sales-store.ts'
+const sale13 = (type, args = {}) => ({ type, confirm: true, ...args })
+const share13 = sale13('open', { source: 'Event', host: 'Example Studio' })
+const choice13 = sale13('choose', { plan: 'pilot' })
+const submit13 = sale13('submit', {
+  name: 'Morgan West',
+  company: 'Maple Packaging',
+  scope: 'Atlas 40',
+  goal: 'Compare old seal failures across two production lines.',
+  plan: 'pilot',
+})
+const salesDesk = async (t, env = {}, fetcher = () => assert.fail('unexpected provider call')) => {
+  const db = await dbTest(t)
+  const mode = 'personal'
+  const run = async (user, scope = {}, cmd, time = now) => {
+    const { version } = await load(db, partition(actor.userId, mode))
+    return sales(db, user, { mode, ...scope, cmd, version }, env, time, fetcher)
+  }
+  const manage = (cmd) => run(actor, {}, cmd)
+  const code = (await manage(share13)).view.offers[0].id
+  const begin = async (user = reader) => (await run(user, { code }, choice13)).view.lead.id
+  const accept = (id) => manage(sale13('approve', { id, reviewer: other.email }))
+  return { db, mode, run, manage, code, begin, accept }
+}
+
+test('Sales links isolate the host, bind saved selections to an account and survive campaign rotation', async (t) => {
+  const { db, mode, run, manage, code, begin } = await salesDesk(t)
+  assert.equal((await run(reader, { code })).view.host, share13.host)
+  await assert.rejects(run(actor, { code }))
+  await assert.rejects(run(reader, { code }, undefined, now + 14 * day))
+  await assert.rejects(run(reader, { code, buyer: 'service' }))
+  await assert.rejects(run(reader, { code }, { ...choice13, cents: 1 }))
+  await assert.rejects(run(reader, { code }, { ...choice13, confirm: false }))
+  await assert.rejects(run(reader, { code }, { ...choice13, source: 'Referral' }))
+  const request = await begin()
+  await assert.rejects(begin())
+  await assert.rejects(run(other, { request }))
+  await assert.rejects(run({ ...reader, userId: 'copy' }, { request }))
+  await assert.rejects(run({ ...reader, email: 'copy@example.org' }, { request }))
+  assert.equal((await run(other, { code })).view.lead, undefined)
+  assert(!JSON.stringify(await run(other, { code })).includes(reader.email))
+  assert.deepEqual((await run(reader)).mine, [{ id: request, host: share13.host }])
+  const rotated = (await manage(share13)).view.offers[0].id
+  await assert.rejects(run(reader, { code }))
+  await manage(sale13('close', { id: rotated }))
+  await assert.rejects(run(other, { code: rotated }))
+  await assert.rejects(run(reader, { request }, sale13('approve', { id: request })))
+  await run(reader, { request }, submit13)
+  await manage(
+    sale13('reply', { id: request, decision: 'revise', note: 'Please specify a single process.' }),
+  )
+  const edited = await run(reader, { request }, { ...submit13, plan: 'team' })
+  assert.equal(edited.view.lead.plan, 'team')
+  assert.equal((await manage()).view.metrics.requested, 1)
+  await manage(
+    sale13('reply', { id: request, decision: 'decline', note: 'Outside our review scope.' }),
+  )
+  await assert.rejects(run(reader, { request }, submit13))
+  await run(reader, { request }, sale13('withdraw'))
+  await assert.rejects(run(reader, { request }))
+  assert.deepEqual((await run(reader)).mine, [])
+  const book = (await load(db, partition('a', mode))).data.sales
+  assert(!JSON.stringify(book).includes(submit13.company))
+  assert(!JSON.stringify(book).includes(reader.email))
+  assert.equal(book.leads[0].status, 'Withdrawn')
+})
+test('Approving a request creates one account-bound reader and one test invoice in a single revision', async (t) => {
+  const { db, mode, run, manage, begin, accept } = await salesDesk(t)
+  const request = await begin()
+  await run(reader, { request }, submit13)
+  await assert.rejects(manage(sale13('approve', { id: request, reviewer: reader.email })))
+  await assert.rejects(manage(sale13('approve', { id: request, reviewer: actor.email })))
+  const responses = await Promise.allSettled([accept(request), accept(request)])
+  assert.equal(responses.filter((x) => x.status === 'fulfilled').length, 1)
+  const s = (await load(db, partition('a', mode))).data
+  assert.equal(s.organizations.length, 1)
+  const o = s.organizations[0]
+  assert.equal(o.billing.bills.length, 1)
+  assert.equal(o.billing.bills[0].cents, 50000)
+  assert.equal(o.members.length, 2)
+  assert.equal((await partners(db, { ...reader, userId: 'copy' }, { mode }, now)).list.length, 0)
+  assert.equal((await partners(db, other, { mode }, now)).list[0].role, 'reviewer')
+  const result = (await run(reader, { request })).view
+  assert(!JSON.stringify(result).includes(other.email))
+  assert(!JSON.stringify(result).includes(o.billing.bills[0].id))
+  await assert.rejects(run(reader, { request }, sale13('checkout')))
+  await assert.rejects(run(reader, { request }, sale13('withdraw')))
+  await assert.rejects(run(reader, { request }, sale13('join'), now + 7 * day))
+  const joined = await run(reader, { request }, sale13('join'))
+  assert(joined.view.lead.order.joined)
+  await assert.rejects(run(reader, { request }, sale13('checkout')))
+  await assert.rejects(accept(request))
+  assert.equal((await manage()).view.metrics.funded, 0)
+  await apply(db, actor, mode, (await manage()).version, { type: 'clear', confirm: 'CLEAR' })
+  await assert.rejects(run(reader, { request }))
+  assert.deepEqual((await run(reader)).mine, [])
+})
+test('Customer test checkout uses only the assigned invoice, confirms server-side, withdraws disputed conversions and stops on reader removal', async (t) => {
+  const { fixtures, session, charge, calls, fetchStub } = paymentSetup()
+  const { db, mode, run, manage, begin, accept } = await salesDesk(t, stripeFixture, fetchStub)
+  const request = await begin()
+  const customer = (type) => run(reader, { request }, sale13(type))
+  await run(reader, { request }, submit13)
+  const accepted = await accept(request)
+  const orgId = accepted.view.rows[0].order.org
+  const state = () => load(db, partition('a', mode))
+  const o = (await state()).data.organizations[0]
+  session.client_reference_id = o.billing.bills[0].id
+  await assert.rejects(customer('checkout'))
+  await customer('join')
+  await assert.rejects(run(reader, { request }, sale13('checkout', { id: 'unrelated' })))
+  assert.equal(calls.length, 0)
+  const checkout = await customer('checkout')
+  assert.equal(checkout.checkout, session.url)
+  assert.equal(
+    calls[0].body.get('success_url'),
+    stripeFixture.WEBUME_BILLING_ORIGIN + '/plans?request=' + request + '&return=success',
+  )
+  assert.equal(calls[0].body.get('line_items[0][price_data][unit_amount]'), '50000')
+  assert.equal((await manage()).view.metrics.funded, 0)
+  Object.assign(session, { status: 'complete', payment_status: 'paid' })
+  const result = await customer('refresh')
+  assert.equal(result.view.lead.order.state, 'Active')
+  assert(!JSON.stringify(result).includes('ch_example'))
+  await assert.rejects(customer('checkout'))
+  assert.equal((await manage()).view.metrics.rate, 100)
+  charge.disputed = true
+  await customer('refresh')
+  assert.equal((await manage()).view.metrics.cents, 0)
+  charge.disputed = false
+  fixtures['charges/ch_example'] = { ...charge, amount_refunded: 50 }
+  await customer('refresh')
+  assert.equal((await manage()).view.metrics.rate, 0)
+  await partners(
+    db,
+    actor,
+    {
+      mode,
+      orgId,
+      version: (await state()).version,
+      cmd: { type: 'remove', id: o.members.find((x) => x.role === 'reader').id },
+    },
+    now,
+  )
+  await assert.rejects(customer('refresh'))
+  assert.equal(calls.filter((x) => x.options.method === 'POST').length, 1)
+})
+test('Sample sales records retain attribution and subscription status without network, personal data or double counting', async (t) => {
+  const db = await dbTest(t)
+  const mode = 'sample'
+  const run = async (buyer, cmd) =>
+    sales(
+      db,
+      actor,
+      { mode, buyer, cmd, version: (await load(db, partition('a', mode))).version },
+      stripeFixture,
+      now,
+      () => assert.fail('No network expected'),
+    )
+  const get = async () => (await run()).view
+  for (const buyer of ['service', 'retail']) {
+    await run(buyer, choice13)
+    const row = (
+      await run(buyer, {
+        ...submit13,
+        company: buyer + ' shop',
+        plan: buyer === 'service' ? 'team' : 'pilot',
+      })
+    ).view.lead
+    await run(undefined, sale13('approve', { id: row.id }))
+  }
+  assert.equal((await get()).metrics.approved, 2)
+  await run('service', sale13('checkout'))
+  await assert.rejects(run('service', sale13('checkout')))
+  await run('service', sale13('stop'))
+  assert.equal((await run('service')).view.lead.order.stop, true)
+  const view = await get()
+  assert.equal(view.metrics.rate, 50)
+  assert.equal(view.metrics.cents, 90000)
+  assert.equal(view.channels.find((x) => x.source === 'Referral').funded, 1)
+  assert.equal(view.plans.find((x) => x.plan === 'pilot').funded, 0)
+  const orgId = (await run('service')).view.lead.order.org
+  const act = async (cmd, as) =>
+    (await partners(db, actor, { mode, orgId, cmd, as, version: (await run()).version }, now)).view
+  assert.equal(view.metrics.used, 0)
+  assert.equal((await run('service')).view.lead.order.ready, false)
+  const g = (await act({ type: 'request', source: 'c0', expert: 'expert', confirm: true }))
+    .grants[0]
+  await act({ type: 'decide', id: g.id, ...verdict }, 'expert')
+  await act({ type: 'issue', id: g.id, agreement: 'SERVICE-01', days: 14, limit: 5, confirm: true })
+  assert.equal((await run('service')).view.lead.order.ready, true)
+  await act({ ...testCmd, model: 'Unrelated model', ticket: 'REF-MISS' }, 'reader')
+  assert.equal((await get()).metrics.used, 0)
+  for (const ticket of ['REF-1', 'REF-2']) {
+    await act({ ...testCmd, ticket }, 'reader')
+    assert.equal((await get()).metrics.used, 1)
+  }
+  const saved = await load(db, partition('a', mode))
+  const billId = saved.data.organizations.find((o) => o.id === orgId).billing.bills[0].id
+  await revenue(
+    db,
+    actor,
+    { mode, orgId, version: saved.version, cmd: commandFor('refund', billId) },
+    {},
+    now,
+  )
+  assert.equal((await get()).metrics.funded, 0)
+  assert.equal((await get()).metrics.used, 0)
+  assert.equal((await load(db, partition('a', 'personal'))).version, 0)
+})

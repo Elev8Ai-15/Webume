@@ -279,6 +279,9 @@ export default function Dashboard() {
             <a className="link" href={'/launch?mode=' + mode + (r ? '&org=' + r.id : '')}>
               Launch desk
             </a>
+            <a className="link" href={'/plans?mode=' + mode + '&desk=owner'}>
+              Sales desk
+            </a>
             <a href={home} className="link">
               Studio
             </a>

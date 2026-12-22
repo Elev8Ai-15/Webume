@@ -6,6 +6,7 @@ const sections = ['chapters', 'cases', 'tickets', 'credits', 'stories', 'organiz
 function entries(s: Studio) {
   const rows = new Map<string, string>()
   rows.set('profile:header', JSON.stringify(s.profile))
+  if (s.sales) rows.set('sales:book', JSON.stringify(s.sales))
   rows.set('meta:chapterOrder', JSON.stringify(s.chapters.map((c) => c.id)))
   for (const key of sections)
     for (const item of s[key]) rows.set(key + ':' + item.id, JSON.stringify(item))
@@ -22,6 +23,7 @@ export async function load(db: D1Database, space: string) {
   const version = head.results[0]?.version ?? 0
   const data = !version && mode === 'sample' ? sample() : empty()
   for (const r of rows.results) {
+    if (r.kind === 'sales') data.sales = JSON.parse(r.data)
     if (r.kind === 'profile') data.profile = JSON.parse(r.data)
     for (const key of sections) if (r.kind === key) data[key].push(JSON.parse(r.data))
   }
@@ -51,7 +53,7 @@ export async function commit(
   next: Studio,
   cmd:
     | Command
-    | { type: 'billing'; action: string }
+    | { type: 'billing' | 'sales'; action: string }
     | {
         type: 'partners'
         action: string
@@ -112,6 +114,48 @@ export async function commit(
         cmd.id,
       ),
     )
+  }
+  // A campaign permits a new request. Returning to a saved request always requires
+  // its original account. Commit both lookups with the corresponding revision.
+  if (cmd.type === 'sales' && JSON.parse(space)[1] === 'personal') {
+    if (['open', 'close'].includes(cmd.action)) {
+      statements.push(q("DELETE FROM invites WHERE space=? AND target='sales:offer'", space))
+      for (const offer of next.sales?.offers ?? [])
+        statements.push(
+          q(
+            "INSERT INTO invites(token,space,target,recipient,expires) VALUES(?,?,'sales:offer','campaign',?)",
+            'offer-' + offer.id,
+            space,
+            offer.expires,
+          ),
+        )
+    }
+    if (cmd.action === 'choose' || cmd.action === 'withdraw') {
+      const before = old.sales?.leads ?? []
+      const after = next.sales?.leads ?? []
+      for (const l of before) {
+        if (l.account && !after.some((x) => x.id === l.id && x.account === l.account))
+          statements.push(
+            q(
+              "DELETE FROM invites WHERE space=? AND target='sales:buyer' AND token=?",
+              space,
+              'buyer-' + l.id,
+            ),
+          )
+      }
+      for (const l of after) {
+        if (l.account && !before.some((x) => x.id === l.id))
+          statements.push(
+            q(
+              "INSERT INTO invites(token,space,target,recipient,expires) VALUES(?,?,'sales:buyer',?,?)",
+              'buyer-' + l.id,
+              space,
+              'account:' + l.account,
+              Number.MAX_SAFE_INTEGER,
+            ),
+          )
+      }
+    }
   }
   if (cmd.type === 'partners' && JSON.parse(space)[1] === 'personal') {
     const target = 'org:' + cmd.org.id

@@ -223,6 +223,7 @@ export async function stripeAction(
   userId: string,
   now: number,
   request: typeof fetch = fetch,
+  buyerRequest?: string,
 ) {
   const enabled = access(env, userId)
   check(enabled.checkout && 'id' in a, 'Stripe test checkout is not connected for this owner.')
@@ -231,7 +232,11 @@ export async function stripeAction(
   const run = o.runs.find((r) => r.id === a.id)
   const b = bills.find((v) => v.id === (a.type === 'distribute' ? run?.bill : a.id))
   check(b && b.provider === 'stripe' && !b.voided, 'Choose a valid Stripe test invoice.')
-  const url = env.WEBUME_BILLING_ORIGIN + '/revenue?mode=personal&org=' + encodeURIComponent(o.id)
+  const url =
+    env.WEBUME_BILLING_ORIGIN +
+    (buyerRequest
+      ? '/plans?request=' + encodeURIComponent(buyerRequest)
+      : '/revenue?mode=personal&org=' + encodeURIComponent(o.id))
   const mode = b.plan === 'team' ? 'subscription' : 'payment'
   function verifySession(s: z.infer<typeof sessionSchema>, bill: Bill) {
     check(
@@ -332,7 +337,9 @@ export async function stripeAction(
     check(
       session.status === 'open' &&
         session.url &&
-        new URL(session.url).origin === 'https://checkout.stripe.com',
+        new URL(session.url).origin === 'https://checkout.stripe.com' &&
+        !new URL(session.url).username &&
+        !new URL(session.url).password,
       'Checkout is closed. Refresh the Stripe status.',
     )
     b.session = session.id

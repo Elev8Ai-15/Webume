@@ -37,6 +37,7 @@ export async function partners(db: D1Database, actor: Actor, input: unknown, now
       const v = members.find(
         (x) =>
           x.email === email &&
+          (!x.reservedFor || x.reservedFor === actor.userId) &&
           !x.removed &&
           (x.joined ? x.account === actor.userId : x.expires > now),
       )
@@ -76,6 +77,7 @@ export async function partners(db: D1Database, actor: Actor, input: unknown, now
         (v) =>
           !v.removed &&
           (as ? v.id === as : v.email === email) &&
+          (!v.reservedFor || v.reservedFor === actor.userId) &&
           (v.joined ? as || v.account === actor.userId : v.expires > now),
       )
       check(m, 'Membership unavailable.')

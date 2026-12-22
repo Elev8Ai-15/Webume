@@ -93,6 +93,7 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   const { createRoot } = await import('react-dom/client')
   const Home = (await import('../app/page.tsx')).default
   const Room = (await import('../app/interview/room.tsx')).default
+  const Plans = (await import('../app/plans/desk.tsx')).default
   const Launch = (await import('../app/launch/desk.tsx')).default
   const Access = (await import('../app/access/desk.tsx')).default
   const Dashboard = (await import('../app/revenue/dashboard.tsx')).default
@@ -121,21 +122,23 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
     root = createRoot(one('#root'))
     root.render(
       React.createElement(
-        path.startsWith('/launch')
-          ? Launch
-          : path.startsWith('/access')
-            ? Access
-            : path.startsWith('/marketplace')
-              ? Market
-              : path.startsWith('/revenue')
-                ? Dashboard
-                : path.startsWith('/partners')
-                  ? Hub
-                  : path.startsWith('/interview')
-                    ? Room
-                    : path.startsWith('/stories')
-                      ? Stories
-                      : Home,
+        path.startsWith('/plans')
+          ? Plans
+          : path.startsWith('/launch')
+            ? Launch
+            : path.startsWith('/access')
+              ? Access
+              : path.startsWith('/marketplace')
+                ? Market
+                : path.startsWith('/revenue')
+                  ? Dashboard
+                  : path.startsWith('/partners')
+                    ? Hub
+                    : path.startsWith('/interview')
+                      ? Room
+                      : path.startsWith('/stories')
+                        ? Stories
+                        : Home,
       ),
     )
     await settle()
@@ -1167,6 +1170,64 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   has('Controlled access needs attention')
   await mount('/launch?mode=personal')
   assert(!text(document.body).includes('Cedar Supply'))
+  const plans13 = '/plans?mode=sample'
+  const sales13 = plans13 + '&desk=owner'
+  await mount(plans13)
+  has('What would your best technician')
+  await click('Reveal the specialist’s clue')
+  has('Both lines used the same carton lot')
+  await click('Review the ticket')
+  await click(/^Team.*900/)
+  await check()
+  await click('Save Team plan')
+  has('Tell us about your team')
+  await check()
+  await click('Submit request')
+  has('Sent for review')
+  await mount(sales13)
+  await set('Review decision', 'revise')
+  await set('Feedback for the buyer', 'Include the lot number comparison.')
+  await click('Request changes')
+  await mount(plans13)
+  has('Include the lot number comparison.')
+  await set('What do you want to learn', 'Compare redacted lots on the two lines.')
+  await check()
+  await click('Resubmit request')
+  await mount(sales13)
+  await check()
+  await click('Approve and create invoice')
+  has('Return as customer')
+  await mount(plans13)
+  await check()
+  await click('Simulate payment')
+  has('Monthly test renewal is enabled.')
+  await click('Stop test renewal')
+  await click('Confirm stop')
+  has('Renewal stopped.')
+  await mount(sales13)
+  has('100%')
+  await click('Export summary')
+  const summary13 = await read('Webume-conversions.csv')
+  assert(
+    summary13.includes('Referral') &&
+      summary13.includes('900') &&
+      !summary13.includes('@') &&
+      !summary13.includes('Lantern'),
+  )
+  await mount(plans13 + '&buyer=retail')
+  await check()
+  await click('Save Pilot plan')
+  await click('Withdraw request')
+  await click('Confirm withdrawal')
+  has('Choose your plan')
+  await mount('/plans?withdrawn=1')
+  assert(!document.body.textContent.includes('Your request was withdrawn'))
+  await set('Studio name shown to buyers', 'Sample service studio')
+  await click('Create private link')
+  assert.match(field('Direct link').value, /plans#offer=/)
+  await click('Close link')
+  await click('Confirm closure')
+  has('Link closed.')
   console.log(
     'Total labels',
     buttons.size,

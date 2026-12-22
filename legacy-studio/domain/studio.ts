@@ -1,3 +1,4 @@
+import type { SalesBook } from './sales.ts'
 import type { Organization } from './partners.ts'
 import { z } from 'zod'
 import { draftFrom, narrative, pendingStory, followUp, type Story } from './stories.ts'
@@ -111,6 +112,7 @@ export type Ticket = {
 }
 export type Credit = { id: string; source: string; at: number; cents: number }
 export type Studio = {
+  sales?: SalesBook
   profile: Profile
   chapters: Chapter[]
   cases: Case[]

@@ -21,6 +21,7 @@ import {
   BookOpenCheck,
   Store,
   ListChecks,
+  PanelsTopLeft,
   Users,
 } from 'lucide-react'
 import {
@@ -383,6 +384,18 @@ export default function Home() {
                     <small>Find reviewed expertise for a past incident.</small>
                   </span>
                   <span>Browse cases</span>
+                </a>
+                <a href={'/plans?mode=' + mode} className="story-banner">
+                  <PanelsTopLeft size={22} aria-hidden="true" />
+                  <span>
+                    <b>{mode === 'sample' ? 'Customer plans' : 'Sales desk'}</b>
+                    <small>
+                      {mode === 'sample'
+                        ? 'Compare plans and rehearse a test order.'
+                        : 'Review requests, private links and conversion.'}
+                    </small>
+                  </span>
+                  <span>View plans</span>
                 </a>
                 <a href={'/revenue?mode=' + mode} className="story-banner">
                   <ChartNoAxesCombined size={22} aria-hidden="true" />

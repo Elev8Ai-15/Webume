@@ -94,6 +94,7 @@ export type Member = {
   expires: number
   joined?: number
   account?: string
+  reservedFor?: string
   removed?: number
   qualification?: { scope: string; reference: string; until: number }
 }
@@ -248,7 +249,11 @@ export function change(
       break
     case 'join':
       check(
-        m && !m.joined && m.expires > now && m.email === user.email.toLowerCase(),
+        m &&
+          (!m.reservedFor || m.reservedFor === user.userId) &&
+          !m.joined &&
+          m.expires > now &&
+          m.email === user.email.toLowerCase(),
         'Invitation unavailable.',
       )
       check(

@@ -2,6 +2,8 @@
 
 The Revenue desk at /revenue is an owner-only test workspace. The original Webume application and the hosted studio remain independently deployable. No real billing, payouts or subscription sales are enabled.
 
+For buyer-initiated onboarding, see [Customer plans and the Sales desk](CUSTOMER-PLANS.md). A joined buyer can use their approved request to open the assigned test checkout when the owner’s sandbox is configured. Revenue reports and billing administration stay with the owner.
+
 ## Rehearse a package
 
 1. Open /revenue?mode=sample. Choose **Run sample pilot** once. This creates Coastline Cartons in your sample workspace, approves the original fictional carton revision through the sample reviewer, settles a simulated invoice and grades three historical tickets.
