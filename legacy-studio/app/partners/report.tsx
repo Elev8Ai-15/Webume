@@ -343,7 +343,7 @@ export function ReaderReport(props: ReportProps) {
   ) : null
 }
 
-export function Reports(props: ReportProps & { selected: string; choose: (id: string) => void }) {
+export function Reports(props: ReportProps & { selected: string; choose?: (id: string) => void }) {
   const { view, save, demo, selected, choose } = props
   const people = view.recipients ?? []
   const recipient =
@@ -364,17 +364,24 @@ export function Reports(props: ReportProps & { selected: string; choose: (id: st
           <BookOpenCheck />
           Pilot reports
         </h2>
-        <label>
-          Report recipient
-          <select value={recipient.id} onChange={(e) => choose(e.target.value)}>
-            {people.map((x) => (
-              <option value={x.id} key={x.id}>
-                {x.email} · {x.preview.total} submitted
-                {x.report?.receipt?.followUp ? ' · Follow-up requested' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
+        {choose ? (
+          <label>
+            Report recipient
+            <select value={recipient.id} onChange={(e) => choose(e.target.value)}>
+              {people.map((x) => (
+                <option value={x.id} key={x.id}>
+                  {x.email} · {x.preview.total} submitted
+                  {x.report?.receipt?.followUp ? ' · Follow-up requested' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <div>
+            <small>Report recipient</small>
+            <b>{recipient.email}</b>
+          </div>
+        )}
         <p>
           Each reader gets only their own totals. Reports omit names, tickets, answers, private
           evidence, reviewer notes and billing.

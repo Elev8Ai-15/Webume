@@ -14,7 +14,7 @@ import type { Snapshot } from '@/domain/partner-store'
 import { Ask, csv, date } from '../shared'
 export type View = NonNullable<Snapshot['view']>
 export type Save = (a: Action) => void
-export type Props = { view: View; save: Save; demo: boolean }
+export type Props = { view: View; save: Save; demo: boolean; guided?: boolean }
 type Grab = (key: string) => string
 export function Form({
   children,
@@ -137,7 +137,7 @@ export function Status({ value }: { value: string }) {
     </span>
   )
 }
-export function Members({ view, save, demo }: Props) {
+export function Members({ view, save, demo, guided }: Props) {
   return (
     <div className="p-columns">
       <section className="stack">
@@ -187,7 +187,9 @@ export function Members({ view, save, demo }: Props) {
                     <input
                       name="scope"
                       list={'p-scopes-' + m.id}
-                      defaultValue={m.qualification?.scope}
+                      defaultValue={
+                        m.qualification?.scope ?? (guided ? view.guide?.scope : undefined)
+                      }
                       readOnly={!!m.qualification}
                       maxLength={75}
                       required
@@ -273,7 +275,8 @@ export function Licenses({
   demo,
   preferred,
   members,
-}: Props & { preferred: string; members: () => void }) {
+  guided,
+}: Props & { preferred: string; members: (() => void) | string }) {
   const [source, select] = useState(preferred)
   const current =
     view.sources.find((c) => c.id === source) ??
@@ -281,181 +284,238 @@ export function Licenses({
     view.sources[0]
   const mode = demo ? 'sample' : 'personal'
   return (
-    <div className={view.grants.length ? 'p-columns p-licenses' : 'p-columns'}>
-      <section className="stack">
-        <h2>Reviews & licenses</h2>
-        {!view.grants.length && (
-          <div className="panel pad stack">
-            <BadgeCheck size={30} className="gold" />
-            <h3>Choose a case for review</h3>
-            <p>
-              An expert checks the evidence and limits for one revision. You decide when to let
-              readers use the clue.
-            </p>
-            <small>
-              Closed historical tickets only. A match counts as a use. A reviewer must confirm its
-              value before a simulated credit appears.
-            </small>
-          </div>
-        )}
-        {view.grants.map((g) => (
-          <article className="panel pad stack" key={g.id}>
-            <div className="line">
-              <small>
-                {g.model} · Revision {g.revision}
-              </small>
-              <Status value={g.status} />
-            </div>
-            <h3>
-              <a
-                href={
-                  g.contributed
-                    ? '/access?mode=' + mode + '&org=' + view.id + '#source-' + g.source
-                    : '/?mode=' + mode + '#case=' + g.source
-                }
-              >
-                {g.title}
-              </a>
-              {g.contributed && <small>Private contribution · Funded comparisons only</small>}
-            </h3>
-            <small>Reviewer · {g.expert}</small>
-            {g.decision && (
+    <div className={guided ? 'stack' : view.grants.length ? 'p-columns p-licenses' : 'p-columns'}>
+      {(!guided || view.guide?.step === 'issue') && (
+        <section className="stack">
+          <h2>Reviews & licenses</h2>
+          {!view.grants.length && (
+            <div className="panel pad stack">
+              <BadgeCheck size={30} className="gold" />
+              <h3>Choose a case for review</h3>
               <p>
-                {g.decision.note}
-                <small>
-                  {g.decision.accept ? 'Approved' : 'Returned'} · {date(g.decision.at)}
-                </small>
+                An expert checks the evidence and limits for one revision. You decide when to let
+                readers use the clue.
               </p>
-            )}
-            {g.status === 'Ready to license' && (
-              <Form
-                label="Activate license"
-                confirm="The agreement permits this organization to use this revision for closed-ticket comparisons."
-                submit={(f) =>
-                  save({
-                    type: 'issue',
-                    id: g.id,
-                    days: Number(f('days')),
-                    limit: Number(f('limit')),
-                    agreement: f('agreement'),
-                    confirm: true,
-                  })
-                }
-              >
-                <Entry
-                  label="Agreement reference"
-                  name="agreement"
-                  min={3}
-                  max={120}
-                  init={demo ? 'SAMPLE-019' : ''}
-                  hint="Reference only, no contract text"
-                />
-                <div className="two">
-                  <NumberBox label="Duration in days" name="days" min={1} max={365} init={30} />
-                  <NumberBox label="Use limit" name="limit" min={1} max={120} init={5} />
-                </div>
-              </Form>
-            )}
-            {g.license && (
-              <div className="p-terms">
-                <div className="line">
-                  <b>{g.license.agreement}</b>
-                  <b>
-                    {g.license.used} of {g.license.limit} uses
-                  </b>
-                </div>
-                <progress value={g.license.used} max={g.license.limit} aria-label="License usage" />
-                <small>Expires {new Date(g.license.until).toUTCString()}</small>
-              </div>
-            )}
-            {g.status === 'Expert unavailable' && (
               <small>
-                Check the reviewer’s membership and qualification. Revoke this assignment before
-                switching experts.
+                Closed historical tickets only. A match counts as a use. A reviewer must confirm its
+                value before a simulated credit appears.
               </small>
-            )}
-            {!['Revoked', 'Returned', 'Expired', 'Source unavailable'].includes(g.status) && (
-              <Ask
-                label={g.license ? 'Revoke license' : 'Revoke review'}
-                button="Confirm revocation"
-                run={() => save({ type: 'revoke', id: g.id })}
-              />
-            )}
-          </article>
-        ))}
-      </section>
-      <aside className="panel pad stack">
-        <h2>
-          <KeyRound /> Request review
-        </h2>
-        {view.paused ? (
-          <p>Resume the organization to request a review.</p>
-        ) : current ? (
-          <>
-            <label>
-              Case revision
-              <select value={current.id} onChange={(e) => select(e.target.value)}>
-                {view.sources.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.title} · v{c.revision}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <small>
-              {current.model} ·{' '}
-              <a
-                href={
-                  current.contributed
-                    ? '/access?mode=' + mode + '&org=' + view.id + '#source-' + current.id
-                    : '/?mode=' + mode + '#case=' + current.id
-                }
-              >
-                Inspect source
-              </a>
-            </small>
-            {current.experts.length ? (
-              <Form
-                key={current.id}
-                label="Request expert review"
-                confirm="I can share this redacted case and its evidence reference with the selected reviewer."
-                submit={(f) =>
-                  save({ type: 'request', source: current.id, expert: f('expert'), confirm: true })
-                }
-              >
-                <label>
-                  Qualified reviewer
-                  <select name="expert" required>
-                    {current.experts.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.email}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </Form>
-            ) : (
-              <>
+            </div>
+          )}
+          {view.grants.map((g) => (
+            <article className="panel pad stack" key={g.id}>
+              <div className="line">
+                <small>
+                  {g.model} · Revision {g.revision}
+                </small>
+                <Status value={g.status} />
+              </div>
+              <h3>
+                <a
+                  href={
+                    g.contributed
+                      ? '/access?mode=' + mode + '&org=' + view.id + '#source-' + g.source
+                      : '/?mode=' + mode + '#case=' + g.source
+                  }
+                >
+                  {g.title}
+                </a>
+                {g.contributed && <small>Private contribution · Funded comparisons only</small>}
+              </h3>
+              <small>Reviewer · {g.expert}</small>
+              {g.decision && (
                 <p>
-                  Check a reviewer’s qualifications for <b>{current.model}</b> before sharing.
+                  {g.decision.note}
+                  <small>
+                    {g.decision.accept ? 'Approved' : 'Returned'} · {date(g.decision.at)}
+                  </small>
                 </p>
-                <button className="btn" onClick={members}>
-                  Manage members
-                </button>
-              </>
-            )}
-          </>
-        ) : (
-          <p>
-            Submit another case with permission to share it in your{' '}
-            <a href={'/?mode=' + mode + '#vault'}>knowledge vault</a>.
-          </p>
-        )}
-      </aside>
+              )}
+              {g.status === 'Ready to license' && (
+                <Form
+                  label="Activate license"
+                  confirm="The agreement permits this organization to use this revision for closed-ticket comparisons."
+                  submit={(f) =>
+                    save({
+                      type: 'issue',
+                      id: g.id,
+                      days: Number(f('days')),
+                      limit: Number(f('limit')),
+                      agreement: f('agreement'),
+                      confirm: true,
+                    })
+                  }
+                >
+                  <Entry
+                    label="Agreement reference"
+                    name="agreement"
+                    min={3}
+                    max={120}
+                    init={demo ? 'SAMPLE-019' : ''}
+                    hint="Reference only, no contract text"
+                  />
+                  <div className="two">
+                    <NumberBox label="Duration in days" name="days" min={1} max={365} init={30} />
+                    <NumberBox label="Use limit" name="limit" min={1} max={120} init={5} />
+                  </div>
+                </Form>
+              )}
+              {g.license && (
+                <div className="p-terms">
+                  <div className="line">
+                    <b>{g.license.agreement}</b>
+                    <b>
+                      {g.license.used} of {g.license.limit} uses
+                    </b>
+                  </div>
+                  <progress
+                    value={g.license.used}
+                    max={g.license.limit}
+                    aria-label="License usage"
+                  />
+                  <small>Expires {new Date(g.license.until).toUTCString()}</small>
+                </div>
+              )}
+              {g.status === 'Expert unavailable' && (
+                <small>
+                  Check the reviewer’s membership and qualification. Revoke this assignment before
+                  switching experts.
+                </small>
+              )}
+              {!['Revoked', 'Returned', 'Expired', 'Source unavailable'].includes(g.status) && (
+                <Ask
+                  label={g.license ? 'Revoke license' : 'Revoke review'}
+                  button="Confirm revocation"
+                  run={() => save({ type: 'revoke', id: g.id })}
+                />
+              )}
+            </article>
+          ))}
+        </section>
+      )}
+      {(!guided || view.guide?.step === 'request') && (
+        <aside className="panel pad stack">
+          <h2>
+            <KeyRound /> Request review
+          </h2>
+          {view.paused ? (
+            <p>Resume the organization to request a review.</p>
+          ) : current ? (
+            <>
+              <label>
+                Case revision
+                <select value={current.id} onChange={(e) => select(e.target.value)}>
+                  {view.sources.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.title} · v{c.revision}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <small>
+                {current.model} ·{' '}
+                <a
+                  href={
+                    current.contributed
+                      ? '/access?mode=' + mode + '&org=' + view.id + '#source-' + current.id
+                      : '/?mode=' + mode + '#case=' + current.id
+                  }
+                >
+                  Inspect source
+                </a>
+              </small>
+              {current.experts.length ? (
+                <Form
+                  key={current.id}
+                  label="Request expert review"
+                  confirm="I can share this redacted case and its evidence reference with the selected reviewer."
+                  submit={(f) =>
+                    save({
+                      type: 'request',
+                      source: current.id,
+                      expert: f('expert'),
+                      confirm: true,
+                    })
+                  }
+                >
+                  <label>
+                    Qualified reviewer
+                    <select name="expert" required>
+                      {current.experts.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.email}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </Form>
+              ) : (
+                <>
+                  <p>
+                    Check a reviewer’s qualifications for <b>{current.model}</b> before sharing.
+                  </p>
+                  {typeof members === 'string' ? (
+                    <a className="btn" href={members}>
+                      Manage members
+                    </a>
+                  ) : (
+                    <button className="btn" onClick={members}>
+                      Manage members
+                    </button>
+                  )}
+                </>
+              )}
+            </>
+          ) : (
+            <p>
+              Submit another case with permission to share it in your{' '}
+              <a href={'/?mode=' + mode + '#vault'}>knowledge vault</a>.
+            </p>
+          )}
+        </aside>
+      )}
     </div>
   )
 }
-export function Reviews({ view, save, demo }: Props) {
+
+const scenarios: Record<
+  string,
+  { review: string; query: string; baseline: string; answer: string; record: string; note: string }
+> = {
+  c0: {
+    review: 'The cross-line comparison supports a batch issue within the stated limits.',
+    query: 'Carton seams split on one shift. Creases followed the supplier batch across lines.',
+    baseline: 'Possibly a change in the shift routine.',
+    answer:
+      'A packaging lot issue is more likely because the same creases appear on different lines.',
+    record:
+      'The closed report traced both failures to one carton lot. Changing the shift routine did not resolve it.',
+    note: 'The lot comparison pointed to the stock that both lines used.',
+  },
+  c1: {
+    review: 'The reconciled count supports checking for duplicate transfers at shift change.',
+    query:
+      'Weekly stock counts drifted at closing. The gap appeared near midnight on transfer nights.',
+    baseline: 'An associate probably skipped a shelf during the closing count.',
+    answer:
+      'Compare both transfer records. A single transfer may have been counted twice during handoff.',
+    record:
+      'The recount agreed with the shelf tags. One inbound transfer was posted by both shifts. Removing the second posting reconciled the count. No returns were open.',
+    note: 'The second answer identified the duplicate posting confirmed in the reconciliation.',
+  },
+  c5: {
+    review: 'The packing slips show which print runs need a bin check.',
+    query: 'Wrong inserts in sealed orders clustered around revised print runs.',
+    baseline: 'The operator missed the final check.',
+    answer: 'Check whether the revised leaflets shared a bin with an earlier version.',
+    record: 'Two print versions shared one bin label. Correcting the bin separated the leaflets.',
+    note: 'The second answer connected the mixed versions to the shared bin.',
+  },
+}
+function scenario(view: View, demo: boolean, guided?: boolean) {
+  return demo && guided ? scenarios[view.guide?.example ?? ''] : undefined
+}
+export function Reviews({ view, save, demo, guided }: Props) {
   const waiting = view.grants.filter((g) => g.facts)
   return (
     <div className="stack">
@@ -503,9 +563,11 @@ export function Reviews({ view, save, demo }: Props) {
               </label>
               <Note
                 init={
-                  demo && g.source === 'c0'
-                    ? 'The cross-line comparison supports a batch issue within the stated limits.'
-                    : ''
+                  guided
+                    ? scenario(view, demo, guided)?.review
+                    : demo && g.source === 'c0'
+                      ? scenarios.c0.review
+                      : ''
                 }
               />
             </Form>
@@ -517,11 +579,12 @@ export function Reviews({ view, save, demo }: Props) {
           No open assignments. A case needs an owner request and a ticket needs a locked answer.
         </p>
       )}
-      <Tickets view={view} save={save} demo={demo} />
+      {!guided && <Tickets view={view} save={save} demo={demo} />}
     </div>
   )
 }
-function NewTicket({ save, demo, view }: Props) {
+export function NewTicket({ save, demo, view, guided }: Props) {
+  const sample = scenario(view, demo, guided)
   return (
     <aside className="panel pad stack">
       <h2>
@@ -537,6 +600,7 @@ function NewTicket({ save, demo, view }: Props) {
         submit={(f) =>
           save({
             type: 'test',
+            ...(guided ? { guided: true as const } : {}),
             ticket: f('ticket'),
             model: f('model'),
             query: f('query'),
@@ -550,20 +614,20 @@ function NewTicket({ save, demo, view }: Props) {
           name="ticket"
           label="Ticket reference"
           max={48}
-          init={demo ? 'HP-' + (401 + view.runs.length) : ''}
+          init={demo ? (guided ? 'FM-' : 'HP-') + (401 + view.runs.length) : ''}
         />
-        <Entry name="model" label="Exact model or process" init={demo ? 'Atlas 40' : ''} />
+        <Entry
+          name="model"
+          label="Exact model or process"
+          init={guided ? view.guide?.scope : demo ? 'Atlas 40' : ''}
+        />
         <Entry
           name="query"
           label="Opening observations"
           large
           min={6}
           max={1400}
-          init={
-            demo
-              ? 'Carton seams split on one shift. Creases followed the supplier batch across lines.'
-              : ''
-          }
+          init={guided ? sample?.query : demo ? scenarios.c0.query : ''}
         />
         <Entry
           name="baseline"
@@ -571,7 +635,7 @@ function NewTicket({ save, demo, view }: Props) {
           large
           min={2}
           max={700}
-          init={demo ? 'Possibly a change in the shift routine.' : ''}
+          init={guided ? sample?.baseline : demo ? scenarios.c0.baseline : ''}
         />
         <NumberBox label="Usual review time in minutes" init={demo ? 14 : undefined} />
       </Form>
@@ -583,8 +647,9 @@ export function Tickets(props: Props & { marketOnly?: boolean }) {
   const reader = view.role === 'reader',
     owner = view.role === 'owner'
   const active = view.runs.some((r) => r.hint)
+  const sample = scenario(view, demo, props.guided)
   return (
-    <div className={reader && !props.marketOnly ? 'p-columns' : ''}>
+    <div className={reader && !props.marketOnly && !props.guided ? 'p-columns' : ''}>
       <section className="stack">
         {!props.marketOnly && (
           <div className="line">
@@ -697,7 +762,9 @@ export function Tickets(props: Props & { marketOnly?: boolean }) {
                       demo
                         ? r.listing
                           ? (examples[r.listing]?.assisted ?? '')
-                          : 'A packaging lot issue is more likely because the same creases appear on different lines.'
+                          : props.guided
+                            ? sample?.answer
+                            : scenarios.c0.answer
                         : ''
                     }
                   />
@@ -733,6 +800,12 @@ export function Tickets(props: Props & { marketOnly?: boolean }) {
                     })
                   }
                 >
+                  {sample && !r.listing && (
+                    <div className="p-terms">
+                      <b className="gold">Fictional closed record</b>
+                      <p>{sample.record}</p>
+                    </div>
+                  )}
                   <label>
                     Was the usual answer correct?
                     <select required name="usual" defaultValue={demo ? 'no' : ''}>
@@ -778,7 +851,9 @@ export function Tickets(props: Props & { marketOnly?: boolean }) {
                       demo
                         ? r.listing
                           ? (examples[r.listing]?.record ?? '')
-                          : 'The closed report confirmed the same lot affected both lines. The comparison changed the answer.'
+                          : props.guided
+                            ? sample?.note
+                            : 'The closed report confirmed the same lot affected both lines. The comparison changed the answer.'
                         : ''
                     }
                   />
@@ -789,6 +864,7 @@ export function Tickets(props: Props & { marketOnly?: boolean }) {
         ))}
       </section>
       {reader &&
+        !props.guided &&
         !props.marketOnly &&
         (active ? (
           <aside className="notice">

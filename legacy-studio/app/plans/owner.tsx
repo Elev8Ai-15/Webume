@@ -116,6 +116,8 @@ function Metrics({ view }: { view: View }) {
     ['Approved', m.approved],
     ['Funded', m.funded],
     ['First use', m.used],
+    ['Reviewed', m.reviewed],
+    ['Confirmed', m.confirmed],
   ] as const
   const rows = [
     ...view.channels.map((x) => ({ ...x, name: x.source })),
@@ -131,6 +133,8 @@ function Metrics({ view }: { view: View }) {
           'Approved',
           'Funded',
           'First use',
+          'Reviewed',
+          'Confirmed',
           'Funded USD',
           'Conversion percent',
         ],
@@ -141,6 +145,8 @@ function Metrics({ view }: { view: View }) {
           x.approved,
           x.funded,
           x.used,
+          x.reviewed,
+          x.confirmed,
           x.cents / 100,
           x.rate ?? '',
         ]),
@@ -176,7 +182,9 @@ function Metrics({ view }: { view: View }) {
       </div>
       <small>
         Counts start when someone saves a plan. Funding counts the first invoice once, excluding
-        holds, disputes and refunds. First use means a matched ticket on that invoice.
+        holds, disputes and refunds. First use means a matched ticket on that invoice. Reviewed
+        teams have at least one grade. Confirmed teams have at least one answer judged correct with
+        a material clue.
       </small>
       <details>
         <summary>Compare channels and plans</summary>
@@ -196,6 +204,8 @@ function Metrics({ view }: { view: View }) {
                   'Approved',
                   'Funded',
                   'First use',
+                  'Reviewed',
+                  'Confirmed',
                   'Rate',
                   'Test USD',
                 ].map((x) => (
@@ -214,6 +224,8 @@ function Metrics({ view }: { view: View }) {
                   <td>{x.approved}</td>
                   <td>{x.funded}</td>
                   <td>{x.used}</td>
+                  <td>{x.reviewed}</td>
+                  <td>{x.confirmed}</td>
                   <td>{x.rate === undefined ? '—' : x.rate + '%'}</td>
                   <td>{currency(x.cents)}</td>
                 </tr>
@@ -324,6 +336,9 @@ function Review({ row: r, demo, send }: { row: Row; demo: boolean; send: Send })
             )}
           </div>
           <div className="actions">
+            <a className="btn" href={'/activate' + base}>
+              {r.order.firstReview ? 'Review results' : 'First match guide'}
+            </a>
             <a className="link" href={'/revenue' + base}>
               Revenue desk
             </a>
@@ -383,6 +398,11 @@ export function Owner({
             </a>
           ))}
         </section>
+      )}
+      {demo && (
+        <a className="link" href="/activate?mode=sample">
+          Try guided activation
+        </a>
       )}
       <Metrics view={view} />
       <div className="sale-columns">

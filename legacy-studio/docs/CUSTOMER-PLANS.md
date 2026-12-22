@@ -7,7 +7,7 @@
 3. Review the organization, process, goal and selected plan. Confirm and choose **Submit request → Review as owner**.
 4. Ask for a revision and return as Morgan to resubmit, or approve the request with **Approve and create invoice**. Approval saves a team and its first invoice together. No charge occurs.
 5. Choose **Return as customer**. Confirm and choose **Simulate payment**. For Team, try **Stop test renewal**. Stopping renewal keeps the paid term. Sample renewals are manual.
-6. Switch to **Owner**. Check the first test payment in the Sales desk. Open Revenue for the new organization and follow [customer setup](CUSTOMER-OPERATIONS.md) to qualify the reviewer, license a case and compare a closed ticket. Return to the Sales desk to see the first matched use. A payment alone cannot release a clue.
+6. Switch to **Owner**. Check the first test payment in the Sales desk. Open the [First match guide](ACTIVATION.md) for the approved request to check the reviewer, license a case and compare a closed ticket. Return to the Sales desk to see matched, reviewed and confirmed teams. A payment alone cannot release a clue.
 7. Try Alex for a second request from an event. Review the breakdown by channel and plan, then choose **Export summary**. The sample records persist until Sample is cleared. Clearing Sample removes all sample edits.
 
 ## Personal mode
@@ -29,6 +29,7 @@ If Stripe test mode is configured for the owner, an approved and joined buyer ca
 - **Saved** counts selections. **Requested** counts first submissions, including later withdrawals and declines. Revisions stay on the same record. Attribution uses the original channel and latest selected plan.
 - **Approved** counts requests that created an organization. **Funded** counts the first paid invoice once. Voids, failed checks, refunds (including partial refunds) and disputes exclude that invoice from funded totals and first uses. Renewal charges and unrelated orders do not raise conversion.
 - **First use** counts a funded request with at least one matched ticket against its first invoice. Additional matches do not increase this number. An unmatched ticket, reviewer decision or royalty is a different event.
+- **Reviewed** counts funded requests with a graded match against that invoice. **Confirmed** requires at least one match where the reviewer judged the assisted answer correct and the clue material. Additional grades never increase the count for that customer request. These are team totals. A later confirmation may differ from the first reader’s result.
 - The percentage is funded requests divided by submitted requests, rounded to a whole percent. No submissions means no rate. The amount is the sum of qualifying first test invoices in USD. It does not measure recurring revenue.
 - The CSV contains aggregates only. Channel rows and plan rows describe the same population. Use the total row instead of adding those two groups together.
 

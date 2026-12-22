@@ -1,3 +1,4 @@
+import { activation } from './activation.ts'
 import { orgCases, author } from './contributions.ts'
 import type { Enrollment } from './access.ts'
 import { eligible, inspect, qualified, norm } from './licenses.ts'
@@ -55,6 +56,7 @@ export const action = z.discriminatedUnion('type', [
     .object({
       type: z.literal('test'),
       listing: id.optional(),
+      guided: z.literal(true).optional(),
       ticket: field(48),
       model: field(75),
       query: field(1400, 6),
@@ -374,6 +376,16 @@ export function change(
     }
     case 'test': {
       check(m?.role === 'reader', 'A reader account is required.')
+      if (a.guided) {
+        const guide = activation(s, o, m, now, mode === 'sample')
+        check(
+          !a.listing &&
+            guide?.step === 'test' &&
+            guide.scope &&
+            norm(a.model) === norm(guide.scope),
+          'Refresh the first match guide before starting this ticket.',
+        )
+      }
       check(
         ticketKey(a.ticket) && !o.runs.some((r) => ticketKey(r.ticket) === ticketKey(a.ticket)),
         'Use a new ticket reference.',
@@ -631,6 +643,7 @@ export function project(
       : undefined
   return {
     usage,
+    guide: activation(s, o, m, now, demo),
     ...pilotView(o, m, now),
     market: marketView(s, o, m, now, inspect),
     id: o.id,

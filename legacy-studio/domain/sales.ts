@@ -13,6 +13,7 @@ const plan = z.enum(['pilot', 'team'])
 const confirm = z.literal(true)
 const field = (min: number, max: number) => z.string().trim().min(min).max(max)
 const cmd = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('startGuide'), confirm }).strict(),
   z.object({ type: z.literal('open'), host: field(2, 80), source: channel, confirm }).strict(),
   z.object({ type: z.literal('close'), id, confirm }).strict(),
   z.object({ type: z.literal('choose'), plan, confirm }).strict(),
@@ -169,6 +170,49 @@ export function salesChange(
   const demo = mode === 'sample'
   const uid = () => crypto.randomUUID()
   if (!v) {
+    if (a.type === 'startGuide') {
+      check(demo, 'Use Sample to rehearse a purchase.')
+      const customer = sampleBuyer('retail')
+      check(!myLead(s, customer), 'Alex already has a request. Continue the saved request.')
+      check(
+        s.cases.some(
+          (c) =>
+            c.id === 'c1' &&
+            c.version === 1 &&
+            c.consent &&
+            ['In review', 'Approved'].includes(c.status),
+        ),
+        'The original inventory case is unavailable. Choose another approved team.',
+      )
+      // Run the existing buyer and owner actions in a single sample revision.
+      salesChange(s, mode, owner, customer, { type: 'choose', plan: 'pilot', confirm: true }, now)
+      salesChange(
+        s,
+        mode,
+        owner,
+        customer,
+        {
+          type: 'submit',
+          plan: 'pilot',
+          name: 'Alex Rivers',
+          company: 'Willow Retail',
+          scope: 'Cycle count',
+          goal: 'Find the cause of a recurring stock discrepancy at shift change.',
+          confirm: true,
+        },
+        now,
+      )
+      const team = salesChange(
+        s,
+        mode,
+        owner,
+        undefined,
+        { type: 'approve', id: myLead(s, customer)!.id, confirm: true },
+        now,
+      )
+      salesChange(s, mode, owner, customer, { type: 'checkout', confirm: true }, now)
+      return team
+    }
     if (a.type === 'open') {
       check(!demo, 'Sample links are fictional.')
       const keep = book.offers.filter((x) => x.expires > now && x.source !== a.source)
@@ -302,7 +346,7 @@ export function salesChange(
   check(false, 'This action is unavailable.')
 }
 
-function record(s: Studio, l: Lead, mode: Mode, now: number) {
+function record(s: Studio, l: Lead, mode: Mode, now: number, owner = false) {
   const {
     id,
     status,
@@ -344,6 +388,10 @@ function record(s: Studio, l: Lead, mode: Mode, now: number) {
   const invite = !member.joined && !member.removed && member.expires > now
   const funded = !!original.paid && !held(original)
   const firstUse = funded && o.runs.some((x) => x.bill === original.id && x.grant)
+  const firstReview =
+    owner && funded && o.runs.some((x) => x.bill === original.id && x.grant && x.score)
+  const confirmed =
+    firstReview && o.runs.some((x) => x.bill === original.id && x.grant && x.score?.accept)
   const active = b === o.billing!.bills.find((x) => !x.voided)
   const state = stage(b, o, now)
   const access = active && !o.paused && joined
@@ -365,6 +413,8 @@ function record(s: Studio, l: Lead, mode: Mode, now: number) {
       amount: original.cents,
       funded,
       firstUse,
+      firstReview: owner ? firstReview : undefined,
+      confirmed: owner ? confirmed : undefined,
       joined,
       invite,
       ready,
@@ -388,6 +438,8 @@ function counts(rows: Row[]) {
     approved,
     funded,
     used: paid.filter((x) => x.order?.firstUse).length,
+    reviewed: paid.filter((x) => x.order?.firstReview).length,
+    confirmed: paid.filter((x) => x.order?.confirmed).length,
     cents: paid.reduce((n, x) => n + x.order!.amount, 0),
     rate: requested ? Math.round((100 * funded) / requested) : undefined,
   }
@@ -404,7 +456,7 @@ export function salesView(s: Studio, mode: Mode, v: Visitor | undefined, now: nu
     }
   }
   const rows = (s.sales?.leads ?? [])
-    .map((l) => record(s, l, mode, now))
+    .map((l) => record(s, l, mode, now, true))
     .sort((a, b) => b.updated - a.updated)
   return {
     kind: 'owner' as const,

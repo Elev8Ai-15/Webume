@@ -18,6 +18,7 @@ export function preview(raw: unknown) {
     if (orgId === sampleShop) sampleMarket(s, now)
     if (cmd?.type === 'create') s.organizations.unshift(newOrg(cmd.name, true, now))
     const o = s.organizations.find((o) => o.id === orgId) ?? s.organizations[0]
+    check(!orgId || o.id === orgId, 'Organization unavailable.')
     const m = o.members.find((m) => m.id === as && !m.removed)
     check(!as || m, 'Role unavailable.')
     if (cmd) {

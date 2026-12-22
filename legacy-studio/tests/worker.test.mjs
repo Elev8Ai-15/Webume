@@ -96,6 +96,16 @@ test('compiled Worker enforces the request boundary and persists a sample throug
     ).status,
     400,
   )
+  assert.equal(
+    (await sales13({ mode: 'personal', version: 0, cmd: { type: 'startGuide', confirm: true } }))
+      .status,
+    400,
+  )
+  assert.equal(
+    (await sales13({ mode: 'sample', version: 0, cmd: { type: 'startGuide', confirm: false } }))
+      .status,
+    400,
+  )
   const read13 = await sales13(mode)
   assert.equal(read13.headers.get('cache-control'), 'private, no-store')
   assert.equal((await read13.json()).view.metrics.saved, 0)

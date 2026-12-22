@@ -148,11 +148,11 @@ export default function Hub() {
           window.scrollTo(0, 0)
       }
       if (!cmd || cmd.type === 'create') {
-        const reports = !cmd && new URL(location.href).searchParams.get('tab') === 'reports'
+        const viewTab = !cmd && new URL(location.href).searchParams.get('tab')
         select(
-          reports
+          viewTab === 'reports'
             ? 'Pilot reports'
-            : cmd?.type === 'create' && opts.mode === 'personal'
+            : viewTab === 'members' || (cmd?.type === 'create' && opts.mode === 'personal')
               ? 'Members'
               : 'Licenses',
         )
@@ -367,6 +367,20 @@ export default function Hub() {
                 </div>
                 {owner && <Counts v={v} />}
               </div>
+              {v.guide && (
+                <a
+                  className="link"
+                  href={
+                    '/activate?mode=' +
+                    mode +
+                    '&org=' +
+                    v.id +
+                    (options.as ? '&as=' + encodeURIComponent(options.as) : '')
+                  }
+                >
+                  First match guide
+                </a>
+              )}
               {!v.pending && (
                 <div className="actions">
                   <a

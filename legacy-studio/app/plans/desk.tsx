@@ -3,12 +3,14 @@ import { useState, useCallback, useEffect, useRef } from 'react'
 import { RefreshCw } from 'lucide-react'
 import type { SalesSnapshot } from '@/domain/sales-store'
 import type { SalesInput, SalesAction } from '@/domain/sales'
+import { readSales } from './client'
 import { Buyer } from './buyer'
 import { Owner } from './owner'
 
 type Path = Omit<SalesInput, 'cmd' | 'version'>
 export type Send = (action: SalesAction) => void
 const notices: Record<SalesAction['type'], string> = {
+  startGuide: 'Fictional retail pilot prepared.',
   open: 'Campaign link saved. No email was sent.',
   close: 'Link closed. Saved requests are unchanged.',
   choose: 'Plan saved. Complete the short request below.',
@@ -49,15 +51,7 @@ export default function Plans() {
     warn('')
     say('')
     try {
-      const input = { ...where, cmd, version }
-      let res = await fetch('/api/sales', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Webume-Action': 'sales' },
-        body: JSON.stringify(input),
-      })
-      if (res.status === 401 && where.mode === 'sample' && process.env.NODE_ENV === 'development')
-        res = (await import('./preview')).preview(input)
-      const data = (await res.json()) as SalesSnapshot & { message?: string }
+      const { res, data } = await readSales({ ...where, cmd, version })
       if (!res.ok) {
         if (!cmd || [401, 403, 409].includes(res.status)) set(undefined)
         warn(data.message ?? 'Could not confirm this change. Refresh to check the latest records.')

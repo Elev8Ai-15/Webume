@@ -317,6 +317,20 @@ function Order({ lead, demo, sandbox, send }: Props & { lead: Lead }) {
               run={() => send({ type: 'stop', confirm: true })}
             />
           )}
+          {o.funded && (
+            <a
+              className="btn"
+              href={
+                '/activate?mode=' +
+                (demo ? 'sample' : 'personal') +
+                '&org=' +
+                o.org +
+                (demo ? '&as=reader' : '')
+              }
+            >
+              First match guide
+            </a>
+          )}
           <a
             className="link"
             href={

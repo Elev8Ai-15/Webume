@@ -2565,3 +2565,216 @@ test('Sample sales records retain attribution and subscription status without ne
   assert.equal((await get()).metrics.used, 0)
   assert.equal((await load(db, partition('a', 'personal'))).version, 0)
 })
+
+const start14 = { type: 'startGuide', confirm: true }
+const match14 = {
+  ...testCmd,
+  guided: true,
+  model: 'Cycle count',
+  query: 'Weekly counts drifted at closing near midnight on transfer nights.',
+}
+async function retailGuide(t) {
+  const db = await dbTest(t)
+  const mode = 'sample'
+  const state = () => load(db, partition(actor.userId, mode))
+  const desk = async (cmd, extra = {}) =>
+    sales(
+      db,
+      actor,
+      { mode, cmd, version: (await state()).version, ...extra },
+      stripeFixture,
+      now,
+      () => assert.fail('Unexpected network'),
+    )
+  const { view } = await desk(start14)
+  const orgId = view.rows[0].order.org
+  const run = async (as, cmd, props = {}) =>
+    (
+      await partners(
+        db,
+        actor,
+        { mode, orgId, cmd, as, version: (await state()).version, ...props },
+        now,
+      )
+    ).view
+  const own = (cmd) => run(undefined, cmd)
+  const enter = async () => {
+    const row = (await own({ type: 'request', source: 'c1', expert: 'expert', confirm: true }))
+      .grants[0]
+    assert.equal((await run('expert')).guide.step, 'review')
+    await run('expert', { type: 'decide', id: row.id, ...verdict })
+    assert.equal((await own()).guide.step, 'issue')
+    await own({ type: 'issue', id: row.id, limit: 1, days: 7, agreement: 'R-14', confirm: true })
+    return row.id
+  }
+  return { db, mode, state, desk, orgId, run, own, enter }
+}
+test('Activation starts one sample order without overwriting saved buyers or touching Personal', async (t) => {
+  const { db, mode, state, desk, own, run } = await retailGuide(t)
+  const before = await state()
+  assert.equal(before.version, 1)
+  assert.equal(before.data.organizations[0].billing.bills.length, 1)
+  assert.equal((await desk()).view.metrics.used, 0)
+  assert.equal((await own()).guide.target, 'c1')
+  assert.equal((await run('reader')).guide.step, 'wait')
+  await assert.rejects(run('reader', match14))
+  await assert.rejects(desk(start14))
+  await assert.rejects(desk(start14, { buyer: 'service' }))
+  await assert.rejects(desk(start14, { mode: 'personal', version: 0 }))
+  await assert.rejects(desk(start14, { mode, version: 0 }), Conflict)
+  assert.deepEqual(await state(), before)
+  assert.equal((await load(db, partition(actor.userId, 'personal'))).version, 0)
+})
+test('Activation uses the first purchase and designated role, survives the final use, and shares only on authorization', async (t) => {
+  const { db, mode, desk, orgId, run, own, enter, state } = await retailGuide(t)
+  await enter()
+  const first = await run('reader')
+  assert.equal(first.guide.step, 'test')
+  assert(!JSON.stringify(first).includes('Transfers appeared twice'))
+  await assert.rejects(run('reader', { ...match14, model: 'Atlas 40' }))
+  await assert.rejects(run('reader', { ...match14, listing: 'other' }))
+  const miss = await run('reader', { ...match14, ticket: 'Wrong', query: 'Insufficient details' })
+  assert.equal(miss.usage.remaining, 5)
+  assert.equal(miss.guide.step, 'test')
+  const v = (await state()).version
+  const both = await Promise.allSettled([
+    run('reader', match14, { version: v }),
+    run('reader', { ...match14, ticket: 'Retry' }, { version: v }),
+  ])
+  assert.equal(both.filter((r) => r.status === 'fulfilled').length, 1)
+  const locked = await run('reader')
+  assert.equal(locked.usage.remaining, 4)
+  assert.equal(locked.guide.step, 'answer')
+  assert(locked.runs[0].hint)
+  assert.equal((await run('expert')).runs.length, 0)
+  assert.equal((await own()).runs[0].hint, undefined)
+  const id = locked.guide.target
+  await assert.rejects(run('reader', { ...match14, ticket: 'Other' }))
+  await run('reader', { type: 'answer', id, answer: 'Duplicate transfer', minutes: 5 })
+  assert.equal((await run('expert')).guide.step, 'grade')
+  assert.equal((await run('reader')).runs[0].hint, undefined)
+  await assert.rejects(run('reader', { type: 'grade', id, ...verdict, usual: true }))
+  await run('expert', { type: 'grade', id, ...verdict, usual: true })
+  await assert.rejects(run('expert', { type: 'grade', id, ...verdict, usual: true }))
+  const result = await own()
+  assert.equal(result.guide.step, 'result')
+  assert.deepEqual(result.guide.outcome, { usual: true, confirmed: true, difference: 8 })
+  assert.equal((await run('reader')).guide.outcome, undefined)
+  assert.equal((await run('reader')).report, undefined)
+  assert.equal((await run('expert')).guide.outcome, undefined)
+  assert.equal((await desk(undefined, { buyer: 'retail' })).view.lead.order.confirmed, undefined)
+  const metrics = (await desk()).view.metrics
+  assert.deepEqual([metrics.used, metrics.reviewed, metrics.confirmed], [1, 1, 1])
+  const shared = await own({ type: 'shareReport', reader: 'reader', confirm: true })
+  assert.equal(shared.guide.step, 'report')
+  const report = (await run('reader')).report
+  await run('reader', { type: 'receiveReport', id: report.id, followUp: false })
+  assert.equal((await own()).guide.step, 'received')
+  await own({ type: 'withdrawReport', id: report.id })
+  assert.equal((await own()).guide.step, 'result')
+  assert(!(await run('reader')).report)
+  const saved = await state()
+  assert.equal(saved.data.credits.filter((x) => x.id === id).length, 1)
+  const bill = saved.data.organizations.find((o) => o.id === orgId).billing.bills[0]
+  await revenue(
+    db,
+    actor,
+    { mode, orgId, version: saved.version, cmd: commandFor('refund', bill.id) },
+    {},
+    now,
+  )
+  const after = (await desk()).view.metrics
+  assert.deepEqual([after.funded, after.used, after.reviewed, after.confirmed], [0, 0, 0, 0])
+  assert.equal((await own()).guide.step, 'billing')
+})
+test('Activation preserves a declined grade without presenting a time benefit or earned credit', async (t) => {
+  const { enter, run, own, desk } = await retailGuide(t)
+  await enter()
+  const id = (await run('reader', match14)).guide.target
+  await run('reader', { type: 'answer', id, answer: 'Unconfirmed theory', minutes: 1 })
+  await run('expert', { type: 'grade', id, ...verdict, usual: true, accept: false })
+  assert.deepEqual((await own()).guide.outcome, { usual: true, confirmed: false, difference: null })
+  const m = (await desk()).view.metrics
+  assert.equal(m.reviewed, 1)
+  assert.equal(m.confirmed, 0)
+})
+test('Activation blocks paused and revoked work without reissuing a clue', async (t) => {
+  const { enter, run, own } = await retailGuide(t)
+  const grant = await enter()
+  const id = (await run('reader', match14)).guide.target
+  await own({ type: 'pause', paused: true })
+  assert.deepEqual((await run('reader')).guide, { step: 'paused', next: 'owner' })
+  assert(!(await run('reader')).runs.length)
+  await own({ type: 'pause', paused: false })
+  await own({ type: 'revoke', id: grant })
+  const v = await run('reader')
+  assert.equal(v.guide.step, 'ended')
+  assert(!v.runs[0].hint)
+  await assert.rejects(run('reader', { type: 'answer', id, answer: 'Duplicate', minutes: 3 }))
+})
+
+test('Activation for an invited customer enforces account boundaries, real qualification and first-invoice freshness with a test provider', async (t) => {
+  const { session, fetchStub } = paymentSetup()
+  const { db, mode, run, manage, begin, accept } = await salesDesk(t, stripeFixture, fetchStub)
+  const request = await begin()
+  await run(reader, { request }, submit13)
+  const orgId = (await accept(request)).view.rows[0].order.org
+  const state = () => load(db, partition('a', mode))
+  const act = async (who, cmd, at = now, extra = {}) =>
+    (await partners(db, who, { mode, orgId, cmd, version: (await state()).version, ...extra }, at))
+      .view
+  const own = (cmd) => act(actor, cmd)
+  const team = (await state()).data.organizations[0]
+  assert.equal((await own()).guide.step, 'member')
+  assert.deepEqual((await act(reader)).guide, { step: 'join', next: 'reader' })
+  await assert.rejects(act({ ...reader, userId: 'wrong' }))
+  await assert.rejects(act(reader, undefined, now, { as: 'expert' }))
+  await act(reader, join)
+  await act(other, join)
+  assert.equal((await own()).guide.step, 'billing')
+  session.client_reference_id = team.billing.bills[0].id
+  await run(reader, { request }, sale13('checkout'))
+  Object.assign(session, { status: 'complete', payment_status: 'paid' })
+  await run(reader, { request }, sale13('refresh'))
+  assert.equal((await own()).guide.step, 'qualify')
+  const expert = team.members.find((x) => x.role === 'reviewer')
+  await own({ ...qualify, id: expert.id })
+  assert.equal((await own()).guide.step, 'source')
+  const write = async (cmd) => apply(db, actor, mode, (await state()).version, cmd)
+  const chapter = (await write({ type: 'chapter', data: src.chapters[0] })).data.chapters[0].id
+  const source = (await write({ type: 'save', data: { ...c, chapter }, submit: true })).data
+    .cases[0].id
+  assert.equal((await own()).guide.target, source)
+  const id = (await own({ type: 'request', expert: expert.id, source, confirm: true })).grants[0].id
+  assert.equal((await act(reader)).guide.step, 'wait')
+  const task = (await act(other)).guide
+  assert.equal(task.step, 'review')
+  assert(!task.as && !task.example)
+  await act(other, { type: 'decide', id, ...verdict })
+  await own({
+    type: 'issue',
+    id,
+    days: 14,
+    agreement: 'Documented consent',
+    limit: 2,
+    confirm: true,
+  })
+  const guest = { userId: 'second', email: 'second@example.org' }
+  await own({ type: 'invite', role: 'reader', email: guest.email })
+  await act(guest, join)
+  assert.equal((await act(guest)).guide, undefined)
+  const ticket = { ...testCmd, guided: true }
+  await assert.rejects(act(guest, ticket))
+  assert.equal((await act(reader, undefined, now + day)).guide.step, 'billing')
+  await assert.rejects(act(reader, ticket, now + day))
+  const v = await act(reader, ticket)
+  assert.equal(v.guide.step, 'answer')
+  assert(!v.guide.example && !v.guide.as)
+  assert(!JSON.stringify(v).includes(other.email))
+  assert(!JSON.stringify(v).includes(c.evidence))
+  const rid = v.guide.target
+  await act(reader, { type: 'answer', id: rid, answer: 'Variation in stock', minutes: 15 })
+  await act(other, { type: 'grade', id: rid, ...verdict, usual: true })
+  assert.equal((await own()).guide.outcome.difference, -2)
+  assert.equal((await manage()).view.metrics.confirmed, 1)
+})

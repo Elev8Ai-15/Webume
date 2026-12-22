@@ -1,9 +1,10 @@
 # Webume | Legacy Intelligence
 
-Private pilot studio for preserving the expertise behind a career. Read docs/PLAN.md for the design, docs/OPERATIONS.md for the architecture and integration/webume/README.md for the optional source-side export route. This standalone v13 app has its own dependency lock, build and test commands. Run them inside the legacy-studio directory. The original Webume application remains at the repository root.
+Private pilot studio for preserving the expertise behind a career. Read docs/PLAN.md for the design, docs/OPERATIONS.md for the architecture and integration/webume/README.md for the optional source-side export route. This standalone v14 app has its own dependency lock, build and test commands. Run them inside the legacy-studio directory. The original Webume application remains at the repository root.
 
 ## Try it
 
+- Choose **Sample → First match guide → Start retail walkthrough**. License a case, check a closing discrepancy and hand the reader a private report. See the [First match guide](docs/ACTIVATION.md).
 - Choose **Sample → Customer plans**. Submit a fictional request, review it as the owner and simulate the first payment. See [Customer plans and the Sales desk](docs/CUSTOMER-PLANS.md).
 - Choose **Sample → Launch desk → Start pilot drill**. Reconcile a fictional $25 transfer and follow the seven [pilot checks](docs/LAUNCH.md).
 - Choose **Sample → Pilot access → Run contribution demo → Contributor** to see a fictional case earn one $25 test credit. See [Contributions and royalties](docs/CONTRIBUTIONS.md).

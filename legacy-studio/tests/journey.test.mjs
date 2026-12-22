@@ -93,6 +93,7 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   const { createRoot } = await import('react-dom/client')
   const Home = (await import('../app/page.tsx')).default
   const Room = (await import('../app/interview/room.tsx')).default
+  const Activation = (await import('../app/activate/studio.tsx')).default
   const Plans = (await import('../app/plans/desk.tsx')).default
   const Launch = (await import('../app/launch/desk.tsx')).default
   const Access = (await import('../app/access/desk.tsx')).default
@@ -122,23 +123,25 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
     root = createRoot(one('#root'))
     root.render(
       React.createElement(
-        path.startsWith('/plans')
-          ? Plans
-          : path.startsWith('/launch')
-            ? Launch
-            : path.startsWith('/access')
-              ? Access
-              : path.startsWith('/marketplace')
-                ? Market
-                : path.startsWith('/revenue')
-                  ? Dashboard
-                  : path.startsWith('/partners')
-                    ? Hub
-                    : path.startsWith('/interview')
-                      ? Room
-                      : path.startsWith('/stories')
-                        ? Stories
-                        : Home,
+        path.startsWith('/activate')
+          ? Activation
+          : path.startsWith('/plans')
+            ? Plans
+            : path.startsWith('/launch')
+              ? Launch
+              : path.startsWith('/access')
+                ? Access
+                : path.startsWith('/marketplace')
+                  ? Market
+                  : path.startsWith('/revenue')
+                    ? Dashboard
+                    : path.startsWith('/partners')
+                      ? Hub
+                      : path.startsWith('/interview')
+                        ? Room
+                        : path.startsWith('/stories')
+                          ? Stories
+                          : Home,
       ),
     )
     await settle()
@@ -1228,6 +1231,68 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   await click('Close link')
   await click('Confirm closure')
   has('Link closed.')
+  actor = 'activation-test'
+  const start14 = '/activate?mode=sample'
+  await mount(start14)
+  await click('Start retail walkthrough')
+  has('Willow Retail')
+  const saved14 = w.location.pathname + w.location.search
+  assert.match(saved14, /mode=sample&org=/)
+  assert.match(field('Case revision').textContent, /Reducing inventory variance/)
+  assert(!text(document.body).includes('Catching a carton'))
+  await check()
+  await click('Request expert review')
+  await click('Switch to reviewer')
+  has('Count reconciliation R-17')
+  await check()
+  await click('Record review')
+  await click('Switch to owner')
+  has('Set the license terms')
+  await check()
+  await click('Activate license')
+  await click('Switch to reader')
+  assert.equal(field('Exact model or process').value, 'Cycle count')
+  assert(!text(document.body).includes('Transfers appeared twice'))
+  await set('Opening observations', 'No relevant observations')
+  await check()
+  await click('Lock baseline and match')
+  has('No use consumed')
+  has('5 of 5')
+  await check()
+  await click('Lock baseline and match')
+  has('Transfers appeared twice near midnight')
+  await mount(w.location.pathname + w.location.search)
+  has('Revisit the answer')
+  has('4 of 5')
+  await click('Lock assisted answer')
+  assert(!text(document.body).includes('Transfers appeared twice near midnight'))
+  await click('Switch to reviewer')
+  has('Fictional closed record')
+  await check()
+  await click('Record outcome')
+  await click('Switch to owner')
+  has('Correct with a material clue')
+  has('No comparison')
+  await check()
+  await click('Share pilot report')
+  await click('Switch to reader')
+  await click('Open pilot report')
+  await click('Acknowledge report')
+  has('Report acknowledged')
+  await mount(saved14)
+  has('Report acknowledged')
+  await mount(start14)
+  has('Continue Willow Retail')
+  assert(!btn('Start retail walkthrough'))
+  await mount(sales13)
+  await click('Export summary')
+  const conversions = await read('Webume-conversions.csv')
+  assert.match(conversions, /Reviewed.*Confirmed/)
+  assert(
+    !conversions.includes('Willow') && !conversions.includes('Alex') && !conversions.includes('@'),
+  )
+  await mount('/activate?mode=personal')
+  assert(!btn('Start retail walkthrough'))
   console.log(
     'Total labels',
     buttons.size,

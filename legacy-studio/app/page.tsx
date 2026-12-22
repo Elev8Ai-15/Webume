@@ -397,6 +397,18 @@ export default function Home() {
                   </span>
                   <span>View plans</span>
                 </a>
+                <a href={'/activate?mode=' + mode} className="story-banner">
+                  <ListChecks aria-hidden="true" size={22} />
+                  <span>
+                    <b>First match guide</b>
+                    <small>
+                      {mode === 'sample'
+                        ? 'Rehearse a retail discrepancy from review to results.'
+                        : 'Guide approved teams through their first comparison.'}
+                    </small>
+                  </span>
+                  <span>Open guide</span>
+                </a>
                 <a href={'/revenue?mode=' + mode} className="story-banner">
                   <ChartNoAxesCombined size={22} aria-hidden="true" />
                   <span>

@@ -1,0 +1,229 @@
+.fm .p-main {
+  max-width: 1100px;
+  padding-top: 34px;
+}
+.fm-intro {
+  display: grid;
+  grid-template-columns: 1.14fr 1fr;
+  gap: clamp(28px, 5vw, 72px);
+  padding: clamp(24px, 5vw, 60px);
+  border-radius: 26px;
+  align-items: center;
+  background:
+    linear-gradient(92deg, #071525fa 7%, #0a1b2eda 47%, #11203940),
+    linear-gradient(0deg, #061223a0, transparent),
+    url('/summit.png') center 57% / cover;
+  border: 1px solid #4a5260;
+}
+.fm-intro section {
+  display: grid;
+  gap: 21px;
+  justify-items: start;
+}
+.fm-intro h1 {
+  font-size: clamp(2.6rem, 5vw, 4.5rem);
+  line-height: 1.03;
+}
+.fm-intro aside {
+  background: #0c192ae8;
+  border: 1px solid #b4b8bb50;
+  border-radius: 18px;
+  padding: clamp(22px, 3vw, 34px);
+  box-shadow: 0 14px 35px #0002;
+}
+.fm-intro aside > div {
+  display: flex;
+  gap: 16px;
+}
+.fm-intro p,
+.fm-next p,
+.fm-evidence p {
+  font-size: 1rem;
+  line-height: 1.65;
+  color: #cdd7e5;
+}
+.fm-intro b {
+  display: block;
+  color: var(--fg);
+  margin-bottom: 3px;
+}
+.fm-intro aside svg,
+.fm-foot svg {
+  flex-shrink: 0;
+  color: var(--gold);
+}
+.fm small {
+  font-size: 0.9rem;
+  color: #b0c0d5;
+}
+.fm .fm-head h1 {
+  font-size: clamp(2.05rem, 4vw, 3.3rem);
+  margin: 8px 0 0;
+}
+.fm-head .actions {
+  gap: 18px;
+}
+.fm-progress {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  list-style: none;
+  padding: 0;
+  margin: 4px 0 2px;
+  gap: 5px;
+}
+.fm-progress li {
+  border-bottom: 2px solid #29374c;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0 15px;
+  color: #adbed2;
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+.fm-progress li span {
+  border: 1px solid #465570;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  font-size: 0.88rem;
+}
+.fm-progress li.done {
+  border-color: #70b6a3;
+  color: #cceee5;
+}
+.fm-progress .done span {
+  background: #193c39;
+  color: #94d7c4;
+  border-color: #377066;
+}
+.fm-progress li[aria-current] {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+.fm-progress li[aria-current] span {
+  background: var(--gold);
+  color: #102339;
+}
+.fm-next {
+  background: linear-gradient(108deg, #172b44, #0d1d31);
+  border: 1px solid #32455e;
+  gap: 20px;
+  border-radius: 18px;
+  padding: clamp(21px, 3vw, 32px);
+}
+.fm-next > div {
+  flex: 1 1 370px;
+  max-width: 710px;
+}
+.fm-next h2 {
+  font-size: clamp(1.65rem, 3vw, 2.25rem);
+  margin: 10px 0;
+}
+.fm-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0 0;
+}
+.fm-outcomes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px;
+}
+.fm-outcomes > div {
+  padding: 18px;
+  border: 1px solid #32455e;
+  border-radius: 12px;
+  background: #0b1728;
+}
+.fm-outcomes b {
+  display: block;
+  font-size: 1.12rem;
+  margin-top: 8px;
+}
+.fm .panel form .btn,
+.fm .panel .btn {
+  align-self: flex-start;
+}
+.fm .fm-evidence {
+  border-color: #ad905975;
+}
+.fm form .check {
+  line-height: 1.55;
+}
+.fm fieldset[disabled] {
+  opacity: 0.65;
+  pointer-events: none;
+}
+.fm .panel label {
+  line-height: 1.4;
+}
+@media (max-width: 920px) {
+  .fm-progress li {
+    flex-direction: column;
+    gap: 6px;
+  }
+  .fm-intro {
+    gap: 28px;
+    padding: 30px;
+  }
+  .fm-intro aside {
+    padding: 20px;
+  }
+}
+@media (max-width: 735px) {
+  .fm-intro,
+  .fm-outcomes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fm-intro {
+    padding: 22px;
+  }
+  .fm .top {
+    flex-wrap: wrap;
+    gap: 10px;
+    height: auto;
+    padding-block: 16px;
+  }
+  .fm .top .brand {
+    font-size: 1.4rem;
+  }
+  .fm .top .actions {
+    gap: 10px;
+  }
+  .fm .fm-progress {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px 9px;
+  }
+  .fm-progress li {
+    font-size: 0.875rem;
+    flex-direction: row;
+    justify-content: center;
+    padding: 7px 0;
+    gap: 5px;
+  }
+  .fm-progress li span {
+    width: 22px;
+    height: 22px;
+  }
+  .fm .p-main {
+    padding-top: 25px;
+    width: 91%;
+  }
+  .fm .fm-next .btn,
+  .fm .panel .btn,
+  .fm-intro .btn {
+    width: 100%;
+  }
+  .fm-next > div {
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 355px) {
+  .fm-progress li {
+    flex-direction: column;
+  }
+}
