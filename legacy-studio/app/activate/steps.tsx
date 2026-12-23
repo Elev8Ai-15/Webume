@@ -259,6 +259,17 @@ export function Steps({ view: v, save, demo, options, change, reload }: Context)
       {owner && g.outcome && (
         <>
           <Evidence outcome={g.outcome} />
+          <a
+            className="link"
+            href={
+              '/retention?mode=' +
+              (demo ? 'sample' : 'personal') +
+              '&org=' +
+              encodeURIComponent(v.id)
+            }
+          >
+            Manage follow-ups
+          </a>
           {step === 'result' && oldReport && (
             <p className="notice">
               An older report is still active. Withdraw it before sharing this comparison.

@@ -20,7 +20,9 @@ function median(values: number[]) {
 // Build a new numeric projection. Never pass source text, member details, case
 // identifiers or invoice fields into the saved report or its download.
 export function summarize(runs: Organization['runs'], reader: string) {
-  const own = runs.filter((r) => r.reader === reader)
+  return comparisonSummary(runs.filter((r) => r.reader === reader))
+}
+export function comparisonSummary(own: Organization['runs']) {
   const graded = own.filter((r) => r.grant && r.score)
   const unmatched = own.filter((r) => !r.grant).length
   const pairs = graded.filter((r) => r.score!.usual && r.score!.accept)

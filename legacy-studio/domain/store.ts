@@ -53,7 +53,7 @@ export async function commit(
   next: Studio,
   cmd:
     | Command
-    | { type: 'billing' | 'sales'; action: string }
+    | { type: 'billing' | 'sales' | 'retention'; action: string }
     | {
         type: 'partners'
         action: string

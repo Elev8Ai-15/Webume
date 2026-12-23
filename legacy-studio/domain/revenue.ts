@@ -48,17 +48,24 @@ export function prepare(
     if (cmd || orgId) check(o, 'Choose an organization you own.')
     return o
   }
+  check(!orgId, 'Start the practice pilot from the workspace.')
+  return practicePilot(s, mode, now)
+}
+export function practicePilot(s: Studio, mode: Mode, now: number, retention = false) {
+  const idForPilot = retention ? 'retention-sample' : 'demo-coast'
+  const company = retention ? 'Bayline Packaging' : 'Coastline Cartons'
   check(
     mode === 'sample' &&
-      !orgId &&
       s.organizations.length < 12 &&
-      !s.organizations.some((v) => v.id === 'demo-coast'),
+      !s.organizations.some(
+        (v) => v.id === idForPilot || v.name.toLowerCase() === company.toLowerCase(),
+      ),
     'The practice pilot is available once in Sample.',
   )
   const source = s.cases.find((c) => c.id === 'c0' && c.status === 'Approved' && c.consent)
   check(source, 'The original carton case is unavailable. Use another organization to rehearse.')
-  const o = newOrg('Coastline Cartons', true, now)
-  o.id = 'demo-coast'
+  const o = newOrg(company, true, now)
+  o.id = idForPilot
   s.organizations.unshift(o)
   const [expert, reader] = o.members
   const actor = { userId: 'sample-only', email: 'owner@example.org', fullName: null }
@@ -91,7 +98,14 @@ export function prepare(
     s,
     o,
     undefined,
-    { type: 'issue', id, days: 30, limit: 5, agreement: 'SAMPLE-COAST', confirm: true },
+    {
+      type: 'issue',
+      id,
+      days: 30,
+      limit: 5,
+      agreement: retention ? 'SAMPLE-BAY' : 'SAMPLE-COAST',
+      confirm: true,
+    },
     actor,
     now,
   )
@@ -102,7 +116,7 @@ export function prepare(
       reader,
       {
         type: 'test',
-        ticket: 'CC-' + (601 + i),
+        ticket: (retention ? 'BP-' : 'CC-') + (601 + i),
         model: source.model,
         query: source.symptom + '. ' + source.clue,
         baseline: 'Review the handoff between shifts.',

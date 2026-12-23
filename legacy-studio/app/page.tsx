@@ -21,6 +21,7 @@ import {
   BookOpenCheck,
   Store,
   ListChecks,
+  CalendarClock,
   PanelsTopLeft,
   Users,
 } from 'lucide-react'
@@ -416,6 +417,14 @@ export default function Home() {
                     <small>Packages, payments and royalties.</small>
                   </span>
                   <span>Open revenue</span>
+                </a>
+                <a href={'/retention?mode=' + mode} className="story-banner">
+                  <CalendarClock aria-hidden="true" size={22} />
+                  <span>
+                    <b>Customer retention</b>
+                    <small>Track usage, term dates and reader follow-ups.</small>
+                  </span>
+                  <span>Open retention</span>
                 </a>
                 <a href={'/launch?mode=' + mode} className="story-banner">
                   <ListChecks aria-hidden="true" size={22} />

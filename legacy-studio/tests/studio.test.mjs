@@ -1230,7 +1230,16 @@ test('Conflicting observations leave package, license and ledger unchanged', asy
 })
 test('Every write path enforces the same transport rules and byte limits without relying on Content-Length', async () => {
   const { readAction } = await import('../app/api/request.ts')
-  for (const intent of ['studio', 'revenue', 'partners', 'access', 'call']) {
+  for (const intent of [
+    'studio',
+    'revenue',
+    'partners',
+    'access',
+    'launch',
+    'sales',
+    'retention',
+    'call',
+  ]) {
     const make = (body, headers = {}) =>
       new Request('https://studio.example.org/api', {
         method: 'POST',
@@ -2777,4 +2786,249 @@ test('Activation for an invited customer enforces account boundaries, real quali
   await act(other, { type: 'grade', id: rid, ...verdict, usual: true })
   assert.equal((await own()).guide.outcome.difference, -2)
   assert.equal((await manage()).view.metrics.confirmed, 1)
+})
+
+import { retention } from '../domain/retention-store.ts'
+import { retentionRequest, retentionSnapshot, updateRetention } from '../domain/retention.ts'
+const demo15 = { type: 'demo', confirm: true }
+const org15 = 'retention-sample'
+const action15 = (type, extra = {}) => ({ type, org: org15, confirm: true, ...extra })
+const run15 = () => {
+  const s = sample()
+  updateRetention(s, 'sample', demo15, now)
+  return {
+    s,
+    o: s.organizations[0],
+    view: (at = now) => retentionSnapshot(s, 'sample', 1, at).teams[0],
+    change: (action, at = now) => updateRetention(s, 'sample', action, at),
+  }
+}
+test('Retention D1 starts empty, counts graded outcomes and isolates personal, sample and owner data', async (t) => {
+  const db = await dbTest(t)
+  const mode = 'sample'
+  const empty = await retention(db, actor, { mode }, now)
+  assert(!empty.teams.length && empty.canDemo)
+  const start = await retention(db, actor, { mode, cmd: demo15, version: 0 }, now)
+  assert.deepEqual(start.stats, {
+    customers: 1,
+    due: 1,
+    ending: 1,
+    repeat: 0,
+    paid: 1,
+    confirmed: 1,
+  })
+  const team = start.teams[0]
+  assert.equal(team.term.days, 5)
+  assert.equal(team.term.remaining, 2)
+  assert.equal(team.action.status, 'Renewal')
+  assert.equal(team.requests.length, 1)
+  assert.equal(team.evidence.confirmed, 2)
+  assert.equal(team.evidence.graded, 3)
+  assert.equal(team.evidence.difference, null)
+  assert(!start.canDemo)
+  assert(
+    !/BP-60|SAMPLE-BAY|lot variation|lot change|session|sample-owner/i.test(JSON.stringify(start)),
+  )
+  await assert.rejects(retention(db, actor, { mode: 'personal', version: 0, cmd: demo15 }, now))
+  await assert.rejects(retention(db, actor, { mode, version: 1, cmd: demo15 }, now))
+  assert.equal((await retention(db, other, { mode }, now)).teams.length, 0)
+  assert.equal((await retention(db, actor, { mode: 'personal' }, now)).teams.length, 0)
+  const cmd = action15('plan', {
+    report: team.requests[0].id,
+    note: 'PRIVATE REMINDER',
+    due: start.today,
+  })
+  await assert.rejects(retention(db, other, { mode, cmd, version: 0 }, now))
+  const save = () => retention(db, actor, { mode, cmd, version: 1 }, now)
+  const writes = await Promise.allSettled([save(), save()])
+  assert.equal(writes.filter((x) => x.status === 'fulfilled').length, 1)
+  assert(writes.some((x) => x.reason instanceof Conflict))
+  await assert.rejects(save(), Conflict)
+  await assert.rejects(retention(db, actor, { mode, version: 2, cmd }, now))
+  const current = (await retention(db, actor, { mode }, now)).teams[0]
+  assert.equal(current.requests.length, 0)
+  assert.equal(current.tasks[0].note, cmd.note)
+  for (const as of ['reader', 'expert']) {
+    const projected = await partners(db, actor, { mode, orgId: org15, as }, now)
+    assert(!JSON.stringify(projected).includes(cmd.note))
+  }
+})
+test('Retention scheduling, rescheduling, intention and reopening never alter the receipt or payment', async (t) => {
+  const db = await dbTest(t)
+  const mode = 'sample'
+  let version = 0
+  const execute = async (cmd) => {
+    const data = await retention(db, actor, { mode, version, cmd }, now)
+    version = data.version
+    return data.teams[0]
+  }
+  const first = await execute(demo15)
+  const stored = async () => {
+    const o = (await load(db, partition(actor.userId, mode))).data.organizations[0]
+    return [o.billing, o.members, o.runs]
+  }
+  const original = await stored()
+  const options = { note: 'Check in next week', due: '2026-12-22' }
+  const team = await execute(action15('plan', { ...options, report: first.requests[0].id }))
+  assert.equal(team.open, 1)
+  assert.equal(team.due, 0)
+  const id = team.tasks[0].id
+  const change = action15('edit', { id, due: '2026-12-20', note: 'Review today' })
+  const edit = await execute(change)
+  assert.equal(edit.due, 1)
+  assert.equal(edit.tasks[0].note, 'Review today')
+  const close = action15('close', {
+    id,
+    result: 'Interested in another term',
+    summary: 'Requested a review.',
+  })
+  const outcome = await execute(close)
+  assert.equal(outcome.open, 0)
+  assert.equal(outcome.action.title, 'Interest recorded')
+  assert.equal(outcome.history.length, 1)
+  await assert.rejects(execute(change))
+  await assert.rejects(execute(close))
+  const reopened = await execute(action15('reopen', { id, due: options.due }))
+  assert.equal(reopened.open, 1)
+  assert(!reopened.intent && !reopened.tasks[0].closed)
+  assert.equal(reopened.nextDue, options.due)
+  const declined = await execute({ ...close, result: 'No renewal planned' })
+  assert.equal(declined.action.status, 'Review')
+  assert.deepEqual(await stored(), original)
+})
+test('Retention deactivates a linked request on report withdrawal, expiry, pause or reader removal', () => {
+  for (const cause of ['withdraw', 'expire', 'pause', 'remove']) {
+    const { view, change, s, o } = run15()
+    const request = view().requests[0]
+    const plan = action15('plan', { report: request.id, due: '2026-12-21', note: 'Prepare review' })
+    change(plan)
+    const id = view().tasks[0].id
+    if (cause === 'withdraw')
+      updateTeam(s, o, undefined, { type: 'withdrawReport', id: request.id }, actor, now, 'sample')
+    if (cause === 'pause') o.paused = true
+    if (cause === 'remove') o.members.find((m) => m.role === 'reader').removed = now
+    const at = cause === 'expire' ? request.expires : now
+    const state = view(at)
+    assert(state.tasks[0].inactive && !state.tasks[0].reader && !state.requests.length)
+    assert.equal(state.due, 1)
+    assert(!JSON.stringify(state).includes(request.reader))
+    assert.throws(() => change(plan, at))
+    assert.throws(() =>
+      change(action15('edit', { id, note: 'Cannot update', due: '2027-02-01' }), at),
+    )
+    const close = action15('close', { id, result: 'Completed', summary: 'Report unavailable' })
+    assert.throws(() => change(close, at))
+    change({ ...close, result: 'Closed without contact' }, at)
+    assert.equal(view(at).open, 0)
+    assert.throws(() => change(action15('reopen', { id, due: '2027-02-01' }), at))
+  }
+})
+test('Retention prevents scheduling, editing or reopening past the last day of reader access', () => {
+  const { o, view, change } = run15()
+  const report = o.members.find((m) => m.role === 'reader').report
+  report.expires = Date.UTC(2026, 11, 22)
+  const due = '2026-12-21',
+    late = '2026-12-22'
+  const cmd = action15('plan', { report: report.id, due, note: 'Look at the comparison.' })
+  assert.throws(() => change({ ...cmd, due: late }), /report access/)
+  change(cmd)
+  const id = view().tasks[0].id
+  assert.throws(() => change(action15('edit', { id, note: cmd.note, due: late })), /report access/)
+  change(action15('close', { id, result: 'Completed', summary: 'Finished.' }))
+  assert.throws(() => change(action15('reopen', { id, due: late })), /report access/)
+  assert(view().tasks[0].closed)
+  change(action15('reopen', { id, due }))
+  assert.equal(view().open, 1)
+  assert(view(report.expires).tasks[0].inactive)
+})
+test('Retention requires two paid terms for repeat business, resets usage and respects a stop', () => {
+  const { s, o, view } = run15()
+  const next = now + 5 * day
+  assert.equal(view(next - 1).ending, true)
+  assert.equal(view(next).action.status, 'Ended')
+  assert(!view(next).ending)
+  const act = (cmd) => localAction(o, cmd, 'sample', next)
+  act({ type: 'invoice', plan: 'team' })
+  const id = o.billing.bills[0].id
+  assert.equal(view(next).history.length, 1)
+  assert.equal(view(next).evidence.total, 0)
+  assert.equal(view(next).action.status, 'Setup')
+  act(commandFor('collect', id))
+  assert.equal(retentionSnapshot(s, 'sample', 2, next).stats.repeat, 1)
+  assert.deepEqual(
+    view(next).history.map((x) => x.confirmed),
+    [0, 2],
+  )
+  act(commandFor('stop', id))
+  assert.equal(view(next).action.title, 'Renewal is stopped')
+  act(commandFor('resume', id))
+  assert(!view(next).term.stop)
+  act(commandFor('refund', id))
+  assert.equal(view(next).action.status, 'Blocked')
+  assert.equal(retentionSnapshot(s, 'sample', 3, next).stats.repeat, 0)
+})
+test('Retention holds override recommendations, reduce paid counts and block recording interest', () => {
+  const { s, o, view, change } = run15()
+  const bill = o.billing.bills[0]
+  const act = action15('add', {
+    reason: 'Renewal review',
+    due: '2026-12-20',
+    note: 'Review the pilot.',
+  })
+  change(act)
+  const id = view().tasks[0].id
+  assert.equal(view().action.title, 'Renewal review scheduled')
+  for (const field of ['refunded', 'failedAt', 'disputed']) {
+    bill[field] = field === 'failedAt' ? now : field === 'refunded' ? 50 : true
+    assert.equal(view().action.status, 'Blocked')
+    assert.equal(view().history.length, 0)
+    assert(!view().ending)
+    assert.equal(retentionSnapshot(s, 'sample', 2, now).stats.confirmed, 0)
+    assert.throws(() =>
+      change(
+        action15('close', {
+          id,
+          result: 'Interested in another term',
+          summary: 'Review requested.',
+        }),
+      ),
+    )
+    delete bill[field]
+  }
+  bill.provider = 'stripe'
+  bill.checked = now - day
+  assert.equal(view().action.title, 'Verify payment status')
+})
+test('Retention limits dates, duplicate actions and input, and preserves a slower paired result', () => {
+  const { o, view, change } = run15()
+  const cmd = action15('add', {
+    reason: 'Pilot check-in',
+    due: '2026-12-20',
+    note: 'Private review.',
+  })
+  for (const due of ['2026-12-19', '2027-12-21']) assert.throws(() => change({ ...cmd, due }))
+  for (const extra of [
+    { due: '2026-02-30' },
+    { note: '  ' },
+    { note: 'a'.repeat(301) },
+    { confirm: false },
+    { reader: 'untrusted' },
+    { reason: 'Unknown' },
+  ])
+    assert.throws(() => retentionRequest.parse({ mode: 'sample', cmd: { ...cmd, ...extra } }))
+  change(cmd)
+  assert.throws(() => change(cmd))
+  const id = view().tasks[0].id
+  change(action15('close', { id, result: 'Completed', summary: 'Done' }))
+  change({ ...cmd, due: '2027-12-20' })
+  assert.throws(() => change(action15('reopen', { id, due: '2027-12-20' })))
+  const matched = o.runs.find((r) => r.score.accept)
+  matched.score.usual = true
+  matched.score.minutes = matched.minutes + 3
+  assert.equal(view().evidence.difference, -3)
+  assert.equal(view().evidence.paired, 1)
+  delete o.runs.find((r) => !r.score.accept).score
+  assert.equal(view().action.title, 'Finish the comparison')
+  delete matched.score
+  assert.equal(view().action.title, 'Reconcile billing')
 })

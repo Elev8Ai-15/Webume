@@ -404,7 +404,22 @@ export function Reports(props: ReportProps & { selected: string; choose?: (id: s
                 run={() => save({ type: 'withdrawReport', id: report.id })}
               />
             ) : (
-              <Access {...props} report={report} />
+              <>
+                <Access {...props} report={report} />
+                {report.receipt?.followUp && (
+                  <a
+                    className="link"
+                    href={
+                      '/retention?mode=' +
+                      (demo ? 'sample' : 'personal') +
+                      '&org=' +
+                      encodeURIComponent(view.id)
+                    }
+                  >
+                    Review follow-up request
+                  </a>
+                )}
+              </>
             )}
           </>
         ) : (

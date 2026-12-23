@@ -1,3 +1,4 @@
+import type { FollowUp } from './retention.ts'
 import { activation } from './activation.ts'
 import { orgCases, author } from './contributions.ts'
 import type { Enrollment } from './access.ts'
@@ -130,6 +131,7 @@ type Trial = {
   score?: Ticket['score']
 }
 export type Organization = {
+  followUps?: FollowUp[]
   enrollment?: Enrollment
   scope?: string
   billing?: Account

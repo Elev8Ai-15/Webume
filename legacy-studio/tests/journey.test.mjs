@@ -93,6 +93,7 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   const { createRoot } = await import('react-dom/client')
   const Home = (await import('../app/page.tsx')).default
   const Room = (await import('../app/interview/room.tsx')).default
+  const Retention = (await import('../app/retention/desk.tsx')).default
   const Activation = (await import('../app/activate/studio.tsx')).default
   const Plans = (await import('../app/plans/desk.tsx')).default
   const Launch = (await import('../app/launch/desk.tsx')).default
@@ -123,25 +124,27 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
     root = createRoot(one('#root'))
     root.render(
       React.createElement(
-        path.startsWith('/activate')
-          ? Activation
-          : path.startsWith('/plans')
-            ? Plans
-            : path.startsWith('/launch')
-              ? Launch
-              : path.startsWith('/access')
-                ? Access
-                : path.startsWith('/marketplace')
-                  ? Market
-                  : path.startsWith('/revenue')
-                    ? Dashboard
-                    : path.startsWith('/partners')
-                      ? Hub
-                      : path.startsWith('/interview')
-                        ? Room
-                        : path.startsWith('/stories')
-                          ? Stories
-                          : Home,
+        path.startsWith('/retention')
+          ? Retention
+          : path.startsWith('/activate')
+            ? Activation
+            : path.startsWith('/plans')
+              ? Plans
+              : path.startsWith('/launch')
+                ? Launch
+                : path.startsWith('/access')
+                  ? Access
+                  : path.startsWith('/marketplace')
+                    ? Market
+                    : path.startsWith('/revenue')
+                      ? Dashboard
+                      : path.startsWith('/partners')
+                        ? Hub
+                        : path.startsWith('/interview')
+                          ? Room
+                          : path.startsWith('/stories')
+                            ? Stories
+                            : Home,
       ),
     )
     await settle()
@@ -1293,6 +1296,63 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   )
   await mount('/activate?mode=personal')
   assert(!btn('Start retail walkthrough'))
+  actor = 'retention-owner'
+  const rt15 = '/retention?mode=sample'
+  await mount(rt15)
+  await click('Start retention sample')
+  has('Bayline Packaging')
+  has('Discuss the next pilot')
+  has('2 of 3')
+  await click('Plan follow-up')
+  await set('Private note', 'PRIVATE CARE 15')
+  await click('Save follow-up')
+  has('Due today')
+  await mount(rt15)
+  has('PRIVATE CARE 15')
+  await click('Edit date or note')
+  await set('Follow-up date', new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10))
+  await set('Private note', 'PRIVATE CARE 15 updated')
+  await click('Save changes')
+  has('Scheduled')
+  await click('Record outcome')
+  await set('Outcome', 'Interested in another term')
+  await set('Outcome note', 'Review of options requested.')
+  await click('Save outcome')
+  has('Interest recorded')
+  has('All follow-ups are closed')
+  await click('Outcomes')
+  has('No paired timing yet')
+  await click('Term history')
+  has('1 eligible')
+  await click('Export all customers')
+  const csv15 = await read('Webume-retention.csv')
+  assert(csv15.includes('Pilot') && !/@|PRIVATE CARE|Bayline|Review of options/.test(csv15))
+  await click('Follow-ups')
+  await press(one('details.rt-history summary'))
+  await click('Reopen')
+  await click('Reopen task')
+  has('PRIVATE CARE 15 updated')
+  assert(!text(document.body).includes('Interest recorded'))
+  await click('Add follow-up')
+  await click('Cancel')
+  await click('Add follow-up')
+  await set('Purpose', 'Setup support')
+  await click('Save follow-up')
+  has('Setup support')
+  await set('Find a customer', 'other')
+  has('No matching customers')
+  await click('Show all customers')
+  await click(/^Repeat customers/)
+  has('No matching customers')
+  await click(/^Due or waiting/)
+  has('Bayline Packaging')
+  await click(/^Ending in 7 days/)
+  has('Bayline Packaging')
+  await click('Refresh retention')
+  has('Setup support')
+  await mount('/retention?mode=personal')
+  has('Bring your first customer here')
+  assert(!text(document.body).includes('PRIVATE CARE'))
   console.log(
     'Total labels',
     buttons.size,

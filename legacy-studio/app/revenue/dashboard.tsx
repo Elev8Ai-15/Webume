@@ -320,6 +320,9 @@ export default function Dashboard() {
                 Pilot access
               </a>
             )}
+            <a className="link" href={'/retention?mode=' + mode + (r ? '&org=' + r.id : '')}>
+              Customer retention
+            </a>
             <a className="link" href={desk}>
               <Building2 />
               Organization desk

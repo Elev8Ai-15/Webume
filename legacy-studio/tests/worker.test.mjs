@@ -72,6 +72,36 @@ test('compiled Worker enforces the request boundary and persists a sample throug
     (await finance({ ...mode, version: 88, cmd: { type: 'invoice', plan: 'pilot' } })).status,
     409,
   )
+  const retention15 = async (body, who = identity, headers = {}) =>
+    mf.dispatchFetch('http://localhost/api/retention', {
+      method: 'POST',
+      headers: {
+        ...who,
+        'Content-Type': 'application/json',
+        'X-Webume-Action': 'retention',
+        ...headers,
+      },
+      body: JSON.stringify(body),
+    })
+  assert.equal((await retention15(mode, {})).status, 401)
+  assert.equal(
+    (await retention15(mode, identity, { origin: 'https://other.example.org' })).status,
+    403,
+  )
+  assert.equal((await retention15(mode, identity, { 'X-Webume-Action': 'studio' })).status, 403)
+  assert.equal((await retention15({ ...mode, as: 'owner' })).status, 400)
+  assert.equal(
+    (await retention15({ ...mode, version: 0, cmd: { type: 'demo', confirm: true } })).status,
+    400,
+  )
+  assert.equal(
+    (await retention15({ mode: 'sample', version: 87, cmd: { type: 'demo', confirm: true } }))
+      .status,
+    409,
+  )
+  const result15 = await retention15(mode)
+  assert.equal(result15.headers.get('cache-control'), 'private, no-store')
+  assert.deepEqual((await result15.json()).teams, [])
   const sales13 = async (body, who = identity, headers = {}) =>
     mf.dispatchFetch('http://localhost/api/sales', {
       method: 'POST',

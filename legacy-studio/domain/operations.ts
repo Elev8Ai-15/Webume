@@ -95,15 +95,20 @@ export function setup(s: Studio, o: Organization, now: number) {
       m.qualification.until > now &&
       (!o.scope || norm(m.qualification.scope) === norm(o.scope)),
   )
+  const cases = orgCases(s, o)
+  const licenses = o.grants.filter(
+    (g) =>
+      inspect(s, o, g, now) === 'Active' &&
+      (!g.marketplace || g.listing) &&
+      (!o.scope || cases.some((c) => c.id === g.source && norm(c.model) === norm(o.scope!))),
+  )
+  const licenseEnd = licenses.length
+    ? Math.max(...licenses.map((g) => g.license!.until))
+    : undefined
   return {
     scope: o.scope,
-    licensed: o.grants.some(
-      (g) =>
-        inspect(s, o, g, now) === 'Active' &&
-        (!g.marketplace || g.listing) &&
-        (!o.scope ||
-          orgCases(s, o).some((c) => c.id === g.source && norm(c.model) === norm(o.scope!))),
-    ),
+    licensed: licenses.length > 0,
+    licenseEnd,
     joined: readers.length,
     reviewers: qualified.length,
     invites: o.members.filter((m) => !m.removed && !m.joined && m.expires > now).length,

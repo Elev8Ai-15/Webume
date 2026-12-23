@@ -19,6 +19,10 @@ The owner sees the first matching ticket for the request’s original reader, pr
 
 The [private report](PILOT-REPORTS.md) covers that reader’s entire history on the team, including other package terms. The owner must authorize the snapshot. An earlier report does not silently change when another ticket is graded. Withdraw it before sharing a new report. A saved copy cannot be recalled. Sales metrics count each funded request once per stage across the entire first invoice and exclude voids, refunds, disputes and failed checks.
 
+## After the report
+
+When a reader requests another review, the owner can use **Manage follow-ups** to schedule a private task. [Customer retention](RETENTION.md) shows outcomes for the latest invoice and the history of paid terms.
+
 ## Personal mode and verification
 
 The host remains owner-only. A real group would need separately authorized site access. Personal mode uses distinct signed-in accounts. The owner checks reviewer qualifications and the agreement. A reader and reviewer see only their authorized actions. Start the guide from the approved organization. Use **Refresh guide** after another person makes a change.

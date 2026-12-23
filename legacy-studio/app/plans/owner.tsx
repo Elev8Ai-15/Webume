@@ -342,6 +342,9 @@ function Review({ row: r, demo, send }: { row: Row; demo: boolean; send: Send })
             <a className="link" href={'/revenue' + base}>
               Revenue desk
             </a>
+            <a className="link" href={'/retention' + base}>
+              Customer retention
+            </a>
             <a className="link" href={'/launch' + base}>
               Launch checks
             </a>
