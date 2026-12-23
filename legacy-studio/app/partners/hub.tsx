@@ -367,6 +367,20 @@ export default function Hub() {
                 </div>
                 {owner && <Counts v={v} />}
               </div>
+              {v.beta && (
+                <a
+                  className="link"
+                  href={
+                    '/beta?mode=' +
+                    mode +
+                    '&org=' +
+                    encodeURIComponent(v.id) +
+                    (options.as ? '&as=' + encodeURIComponent(options.as) : '')
+                  }
+                >
+                  Private beta · {v.beta.allowed ? 'Matching open' : 'Review access'}
+                </a>
+              )}
               {v.guide && (
                 <a
                   className="link"
@@ -495,11 +509,26 @@ export default function Hub() {
                       The owner can see your account email, submissions and activity. Only accept if
                       you recognize this organization.
                     </p>
-                    <Form
-                      label="Accept invitation"
-                      confirm="I recognize this organization and accept this role."
-                      submit={() => save({ type: 'join', confirm: true })}
-                    />
+                    {v.beta ? (
+                      <a
+                        className="btn"
+                        href={
+                          '/beta?mode=' +
+                          mode +
+                          '&org=' +
+                          encodeURIComponent(v.id) +
+                          (options.as ? '&as=' + encodeURIComponent(options.as) : '')
+                        }
+                      >
+                        Review beta invitation
+                      </a>
+                    ) : (
+                      <Form
+                        label="Accept invitation"
+                        confirm="I recognize this organization and accept this role."
+                        submit={() => save({ type: 'join', confirm: true })}
+                      />
+                    )}
                   </section>
                 ) : v.role === 'reader' ? (
                   <>

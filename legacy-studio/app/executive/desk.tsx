@@ -82,6 +82,9 @@ export default function ExecutiveDesk() {
             Webume
           </a>
           <div className="actions">
+            <a className="link" href={'/beta?mode=' + mode}>
+              Private beta
+            </a>
             <a
               className="btn ghost"
               href={demo ? '/executive?mode=personal' : '/executive?mode=sample'}

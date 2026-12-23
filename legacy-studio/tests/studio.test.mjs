@@ -1240,6 +1240,7 @@ test('Every write path enforces the same transport rules and byte limits without
     'retention',
     'renewals',
     'executive',
+    'beta',
     'call',
   ]) {
     const make = (body, headers = {}) =>
@@ -3531,4 +3532,350 @@ test('Revenue and retention share the live, unassigned reader queue and retire e
   assert.equal(count(now), 0)
   assert.equal(retentionSnapshot(s, 'sample', 1, now).stats.due, 0)
   assert.equal(retentionSnapshot(s, 'sample', 1, now + day).stats.due, 1)
+})
+
+import { betaDesk } from '../domain/beta-store.ts'
+import { betaSession, offline, sampleOwner } from '../domain/beta.ts'
+const betaCreate = {
+  type: 'createBeta',
+  name: 'Magnolia staging',
+  scope: 'Atlas 40',
+  reader: reader.email,
+  reviewer: other.email,
+  plan: 'team',
+  confirm: true,
+}
+const acceptBeta = { type: 'acceptBeta', confirm: true }
+const enabled18 = { type: 'setBeta', enabled: true, confirm: true }
+const sample18 = { type: 'sampleBeta', plan: 'team', confirm: true }
+test('Private beta binds each account, records separate acknowledgments and revokes both routes atomically', async (t) => {
+  const db = await dbTest(t)
+  const send = (who, input = {}, at = now) =>
+    betaDesk(db, who, { mode: 'personal', ...input }, stripeFixture, at)
+  for (const patch of [
+    { reader: actor.email },
+    { reviewer: reader.email },
+    { confirm: false },
+    { price: 1 },
+    { reader: 'invalid' },
+  ])
+    await assert.rejects(send(actor, { version: 0, cmd: { ...betaCreate, ...patch } }))
+  const created = await send(actor, { version: 0, cmd: betaCreate })
+  const org = created.team.id
+  assert.equal(created.version, 1)
+  assert(created.team.owner.provider.configured)
+  assert.equal(created.team.owner.members.length, 2)
+  assert.equal((await send(reader)).team.role, 'reader')
+  assert.equal((await send(other)).team.role, 'reviewer')
+  assert.deepEqual((await send(reader, {}, now + 7 * day)).list, [])
+  const stranger = { userId: 'guest', email: 'guest@example.org' }
+  await assert.rejects(send(stranger, { org }))
+  await assert.rejects(send(actor, { org, as: created.team.owner.members[0].id }))
+  await assert.rejects(send(actor, { org, version: 1, cmd: enabled18 }))
+  await assert.rejects(send(actor, { org, version: 1, cmd: { type: 'fundBeta', confirm: true } }))
+  await assert.rejects(send(reader, { org, version: 1, cmd: enabled18 }))
+  await assert.rejects(
+    partners(db, reader, { mode: 'personal', orgId: org, version: 1, cmd: join }, now),
+  )
+  await assert.rejects(
+    enroll(
+      db,
+      actor,
+      { mode: 'personal', orgId: org, version: 1, cmd: { type: 'open', confirm: true } },
+      {},
+      now,
+    ),
+  )
+  for (const person of [reader, other]) {
+    const state = await send(person, { org })
+    assert(state.team.pending)
+    assert(!state.team.owner && !state.team.package)
+    assert(!JSON.stringify(state).includes(person === reader ? other.email : reader.email))
+    const both = await Promise.allSettled(
+      [1, 2].map(() => send(person, { org, cmd: acceptBeta, version: state.version })),
+    )
+    assert.equal(both.filter((r) => r.status === 'fulfilled').length, 1)
+    assert(both.find((r) => r.status === 'rejected').reason instanceof Conflict)
+  }
+  assert(!(await send(other)).team.package)
+  const sameEmail = { ...reader, userId: 'different' }
+  await assert.rejects(send(sameEmail, { org }))
+  await assert.rejects(send({ ...reader, email: 'changed@example.org' }, { org }))
+  const seen = await send(reader, { org, cmd: { type: 'readNotices' }, version: 3 })
+  assert(seen.team.messages.every((e) => e.read))
+  assert((await send(other)).team.messages.every((e) => !e.read))
+  assert((await send(actor)).team.messages.some((e) => !e.read))
+  const member = created.team.owner.members.find((m) => m.role === 'reader').id
+  await send(actor, { org, version: 4, cmd: { type: 'removeSeat', member, confirm: true } })
+  assert.deepEqual((await send(reader)).list, [])
+  await assert.rejects(send(reader, { org }))
+  await assert.rejects(partners(db, reader, { mode: 'personal', orgId: org }, now))
+  assert.equal((await send(other)).team.role, 'reviewer')
+  assert.equal(
+    (await load(db, partition(actor.userId, 'personal'))).data.organizations[0].billing.bills
+      .length,
+    1,
+  )
+})
+function demoBeta() {
+  const s = sample()
+  const send = (cmd, as, at = now) =>
+    betaSession(
+      s,
+      sampleOwner,
+      { mode: 'sample', org: s.organizations[0]?.id, cmd, as },
+      at,
+      false,
+      offline,
+    ).team
+  const t = send(sample18)
+  for (const m of t.seats) send(acceptBeta, m.id)
+  send({ type: 'prepareBetaLicense', confirm: true })
+  send({ type: 'fundBeta', confirm: true })
+  const o = s.organizations[0],
+    m = o.members.find((x) => x.role === 'reader')
+  const run = (at = now, cmd = testCmd) =>
+    updateTeam(s, o, m, cmd, { userId: m.account, email: m.email }, at, 'sample')
+  return { s, o, m, send, run, b: o.billing.bills[0] }
+}
+test('Beta authorization runs on every submitted match and stops enforceable work without erasing prior outcomes', () => {
+  const { s, o, m, send, run, b } = demoBeta()
+  assert.throws(() => run(), /locked/)
+  assert(!teamView(s, o, m, now, true).market.funded)
+  assert(send(enabled18).allowed)
+  assert(teamView(s, o, m, now, true).market.funded)
+  assert.throws(() => run(now, { ...testCmd, model: 'Another process' }), /scope/)
+  localAction(o, { type: 'stop', id: b.id, confirm: true }, 'sample', now)
+  assert(send().allowed)
+  assert(!send(undefined, undefined, b.until).allowed)
+  assert.throws(() => run(b.until), /locked/)
+  run()
+  assert.equal(o.runs.length, 1)
+  assert.equal(o.runs[0].bill, b.id)
+  assert(!send({ ...enabled18, enabled: false }).allowed)
+  assert.throws(() => run(now, { ...testCmd, ticket: 'next' }), /locked/)
+  assert.equal(o.runs.length, 1)
+  assert.equal(o.billing.bills.length, 1)
+  assert.equal(o.grants[0].license.used, 1)
+})
+test('Reopening beta matching delivers a new notice even when a reader missed the suspension', () => {
+  const { send, m } = demoBeta()
+  send(enabled18)
+  assert(send({ type: 'readNotices' }, m.id).messages.every((n) => n.read))
+  send({ ...enabled18, enabled: false })
+  send(enabled18)
+  const fresh = send(undefined, m.id).messages.filter((n) => !n.read)
+  assert.deepEqual(
+    fresh.map((n) => n.title),
+    ['Matching is open'],
+  )
+})
+test('Beta checks deny a missing, stale, failed, disputed or invalid term and a revoked or exhausted license', () => {
+  for (const mutate of [
+    (o, b) => {
+      b.voided = now
+    },
+    (o, b) => {
+      b.cents = 1
+    },
+    (o, b) => {
+      b.uses = 123
+    },
+    (o, b) => {
+      b.failedAt = now
+    },
+    (o, b) => {
+      b.disputed = true
+    },
+    (o, b) => {
+      b.refunded = 1
+    },
+    (o, b) => {
+      b.paid = now + 1
+    },
+    (o, b) => {
+      delete b.paid
+    },
+    (o, b) => {
+      b.until = now
+    },
+    (o) => {
+      o.grants[0].revoked = now
+    },
+    (o) => {
+      o.grants[0].license.used = 18
+    },
+    (o) => {
+      o.members.find((m) => m.role === 'reviewer').removed = now
+    },
+    (o) => {
+      o.paused = true
+    },
+    (o) => {
+      o.billing.bills = []
+    },
+  ]) {
+    const { o, b, send, run } = demoBeta()
+    send(enabled18)
+    mutate(o, b)
+    assert(!send().allowed)
+    assert.throws(() => run())
+    assert.equal(o.runs.length, 0)
+  }
+})
+test('Verified subscription reopens only while the current term, license and owner permission all hold', async () => {
+  const { s, o, m, send, b } = demoBeta()
+  send(enabled18)
+  Object.assign(b, {
+    provider: 'stripe',
+    subscription: 'sub_fixture',
+    subscriptionState: 'active',
+    checked: now,
+  })
+  const { betaEligibility } = await import('../domain/beta-eligibility.ts')
+  const status = (at = now) => betaEligibility(s, o, 'personal', at)
+  assert(status().allowed)
+  assert(!status(now + day).allowed)
+  assert(!status(now - 1).allowed)
+  for (const state of ['past_due', 'canceled', 'unpaid', 'incomplete', undefined]) {
+    b.subscriptionState = state
+    assert(!status().allowed)
+    assert.throws(() =>
+      updateTeam(s, o, m, testCmd, { userId: m.account, email: m.email }, now, 'personal'),
+    )
+  }
+  b.subscriptionState = 'active'
+  assert(status().allowed)
+  o.beta.enabled = false
+  assert(!status().allowed)
+})
+test('Beta sample uses D1 once and cannot be requested from another mode, role or owner', async (t) => {
+  const db = await dbTest(t)
+  const input = { mode: 'sample', version: 0, cmd: sample18 }
+  const created = await betaDesk(db, actor, input, {}, now)
+  const org = created.team.id,
+    as = created.team.seats[0].id
+  await assert.rejects(betaDesk(db, actor, input, {}, now), Conflict)
+  await assert.rejects(betaDesk(db, actor, { ...input, mode: 'personal' }, {}, now))
+  await assert.rejects(betaDesk(db, actor, { ...input, cmd: betaCreate, version: 1 }, {}, now))
+  await assert.rejects(betaDesk(db, other, { mode: 'sample', org }, {}, now))
+  await assert.rejects(
+    betaDesk(
+      db,
+      actor,
+      { mode: 'sample', org, as, version: 1, cmd: { type: 'fundBeta', confirm: true } },
+      {},
+      now,
+    ),
+  )
+  const readerTeam = await betaDesk(
+    db,
+    actor,
+    { mode: 'sample', org, as, version: 1, cmd: acceptBeta },
+    {},
+    now,
+  )
+  assert(!readerTeam.team.owner && !readerTeam.team.pending)
+  assert.equal(
+    (await betaDesk(db, actor, { mode: 'sample' }, {}, now)).team.owner.members.filter(
+      (m) => m.joined,
+    ).length,
+    1,
+  )
+  assert.deepEqual((await betaDesk(db, actor, { mode: 'personal' }, {}, now)).list, [])
+})
+test('Personal beta from three sign-ins through qualification, checkout, a match, review and refund', async (t) => {
+  const db = await dbTest(t),
+    mode = 'personal',
+    home = partition(actor.userId, mode)
+  const state = () => load(db, home)
+  const profile = await apply(db, actor, mode, 0, { type: 'chapter', data: src.chapters[0] })
+  const saved = await apply(db, actor, mode, 1, {
+    type: 'save',
+    data: { ...c, chapter: profile.data.chapters[0].id },
+    submit: true,
+  })
+  const source = saved.data.cases[0].id
+  const opened = await betaDesk(
+    db,
+    actor,
+    { mode, version: 2, cmd: { ...betaCreate, plan: 'pilot' } },
+    stripeFixture,
+    now,
+  )
+  const org = opened.team.id
+  const act = async (who, cmd, at = now) =>
+    betaDesk(db, who, { mode, org, cmd, version: (await state()).version }, stripeFixture, at)
+  const teamAction = async (who, cmd, at = now) =>
+    partners(db, who, { mode, orgId: org, cmd, version: (await state()).version }, at)
+  await act(reader, acceptBeta)
+  await act(other, acceptBeta)
+  const expert = opened.team.owner.members.find((m) => m.role === 'reviewer').id
+  await teamAction(actor, { ...qualify, id: expert })
+  const request = await teamAction(actor, { type: 'request', source, expert, confirm: true })
+  const id = request.view.grants[0].id
+  assert((await act(other)).team.messages.some((m) => m.title === 'Review requested'))
+  await teamAction(other, { type: 'decide', id, ...verdict })
+  await teamAction(actor, {
+    type: 'issue',
+    id,
+    limit: 5,
+    days: 60,
+    agreement: 'Authorized training case',
+    confirm: true,
+  })
+  await assert.rejects(act(actor, enabled18))
+  const { session, charge, fetchStub } = paymentSetup()
+  const bill = (await state()).data.organizations[0].billing.bills[0]
+  session.client_reference_id = bill.id
+  const finance = async (type) =>
+    revenue(
+      db,
+      actor,
+      {
+        mode,
+        orgId: org,
+        version: (await state()).version,
+        cmd: type === 'sync' ? { type, id: bill.id } : commandFor(type, bill.id),
+      },
+      stripeFixture,
+      now,
+      fetchStub,
+    )
+  await finance('checkout')
+  await finance('sync')
+  assert(!(await act(actor)).team.owner.ready)
+  Object.assign(session, { status: 'complete', payment_status: 'paid' })
+  await finance('sync')
+  await assert.rejects(teamAction(reader, testCmd), /locked/)
+  assert((await act(actor, enabled18)).team.allowed)
+  assert(
+    (await act(reader)).team.messages.some((m) => m.title === 'Test payment confirmed' && !m.read),
+  )
+  const submitted = await teamAction(reader, testCmd)
+  const run = submitted.view.runs[0]
+  assert.equal(run.hint.clue, c.clue)
+  await teamAction(reader, {
+    type: 'answer',
+    id: run.id,
+    answer: 'Check the supplier lots across lines.',
+    minutes: 5,
+  })
+  const awaiting = async (who) =>
+    (await act(who)).team.messages.some((n) => n.title === 'Answer ready for review')
+  assert(await awaiting(other))
+  assert(!(await awaiting(reader)))
+  await teamAction(other, { type: 'grade', id: run.id, usual: false, ...verdict })
+  assert(!(await awaiting(other)))
+  assert((await act(reader)).team.messages.some((n) => n.title === 'Review completed'))
+  assert.equal((await act(actor)).team.package.remaining, 4)
+  assert(!(await act(actor, undefined, now + day)).team.allowed)
+  charge.amount_refunded = bill.cents
+  await finance('sync')
+  const held = await act(reader)
+  assert(!held.team.allowed)
+  assert.equal(held.team.package.status, 'Refunded')
+  assert(!JSON.stringify(held.team).includes(charge.id))
+  await assert.rejects(teamAction(reader, { ...testCmd, ticket: 'RD-2' }), /locked/)
+  assert.equal((await state()).data.organizations[0].runs.length, 1)
 })

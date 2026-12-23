@@ -9,6 +9,7 @@ export type Intent =
   | 'retention'
   | 'renewals'
   | 'executive'
+  | 'beta'
   | 'call'
 const limits: Record<Intent, number> = {
   studio: 1500000,
@@ -20,6 +21,7 @@ const limits: Record<Intent, number> = {
   retention: 3000,
   renewals: 1800,
   executive: 512,
+  beta: 1800,
   call: 256,
 }
 export class RequestProblem extends Error {

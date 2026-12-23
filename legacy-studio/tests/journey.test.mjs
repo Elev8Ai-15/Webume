@@ -93,6 +93,7 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   const { createRoot } = await import('react-dom/client')
   const Home = (await import('../app/page.tsx')).default
   const Room = (await import('../app/interview/room.tsx')).default
+  const Beta = (await import('../app/beta/desk.tsx')).default
   const Executive = (await import('../app/executive/desk.tsx')).default
   const Renewals = (await import('../app/renewals/desk.tsx')).default
   const Retention = (await import('../app/retention/desk.tsx')).default
@@ -119,40 +120,30 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
     for (let i = 0; i < 400 && (pending || one('[aria-busy="true"]')); i++) await pause(10)
     await pause(14)
   }
+  const pages = {
+    '/': Home,
+    '/beta': Beta,
+    '/executive': Executive,
+    '/renewals': Renewals,
+    '/retention': Retention,
+    '/activate': Activation,
+    '/plans': Plans,
+    '/launch': Launch,
+    '/access': Access,
+    '/marketplace': Market,
+    '/revenue': Dashboard,
+    '/partners': Hub,
+    '/interview': Room,
+    '/stories': Stories,
+  }
   let root
   const mount = async (path = '/') => {
     root?.unmount()
     w.history.replaceState(null, '', path)
     root = createRoot(one('#root'))
-    root.render(
-      React.createElement(
-        path.startsWith('/executive')
-          ? Executive
-          : path.startsWith('/renewals')
-            ? Renewals
-            : path.startsWith('/retention')
-              ? Retention
-              : path.startsWith('/activate')
-                ? Activation
-                : path.startsWith('/plans')
-                  ? Plans
-                  : path.startsWith('/launch')
-                    ? Launch
-                    : path.startsWith('/access')
-                      ? Access
-                      : path.startsWith('/marketplace')
-                        ? Market
-                        : path.startsWith('/revenue')
-                          ? Dashboard
-                          : path.startsWith('/partners')
-                            ? Hub
-                            : path.startsWith('/interview')
-                              ? Room
-                              : path.startsWith('/stories')
-                                ? Stories
-                                : Home,
-      ),
-    )
+    const page = pages[w.location.pathname]
+    assert(page, 'Unknown page ' + path)
+    root.render(React.createElement(page))
     await settle()
     await pause(40)
     await settle()
@@ -1461,6 +1452,77 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   has('Start with a customer')
   assert(!btn('Add sample customers'))
   assert(!text(document.body).includes('Bayline'))
+  actor = 'beta-owner'
+  const betaPage = '/beta?mode=sample'
+  await mount('/?mode=sample')
+  assert(one('a[href="/beta?mode=sample"]'))
+  await mount(betaPage)
+  await click(/^Team.*900/)
+  await click('Start beta walkthrough')
+  has('Magnolia Packaging')
+  has('Matching locked')
+  assert(!btn('Enable matching'))
+  await click('Mark notices as read')
+  await click('Refresh beta')
+  has('0 unread')
+  for (const role of ['reader', 'reviewer']) {
+    await click('Open ' + role + ' invitation')
+    assert.equal(text(one('select[aria-label="Beta team"]')), 'Magnolia Packaging · ' + role)
+    has('Review your invitation')
+    assert(!btn('Remove member'))
+    await click('Accept ' + role + ' invitation')
+    has('Review your invitation')
+    await check()
+    await click('Accept ' + role + ' invitation')
+    has('Invitation accepted')
+    await click('Return to beta owner')
+  }
+  await click('Simulate case approval')
+  await click('Simulate test payment')
+  has('6 of 6 passed')
+  has('Team · $900')
+  await click('Enable matching')
+  has('Matching open')
+  await click('View as reader')
+  has('Ready to compare')
+  const reader18 = one('a[href^="/partners?"]').getAttribute('href')
+  await mount(reader18)
+  has('Private beta · Matching open')
+  await mount(betaPage)
+  await click('Suspend matching')
+  await click('Confirm suspension')
+  await mount(reader18)
+  has('New matches are locked')
+  await mount(betaPage)
+  await click('Remove member')
+  await click('Confirm removal')
+  assert(!btn('View as reader'))
+  assert(!btn('Enable matching'))
+  await mount('/beta?mode=personal')
+  assert(!text(document.body).includes('Magnolia'))
+  await fill({
+    'Team name': 'Bay Test Team',
+    'Case scope': 'Atlas 40',
+    'Reader email': 'bay-reader@example.org',
+    'Reviewer email': 'bay-reviewer@example.org',
+  })
+  await click('Save beta team')
+  has('Bay Test Team')
+  has('Sandbox configuration')
+  assert(!btn('View as reader'))
+  await click('New team')
+  await click('Cancel')
+  await mount('/beta?mode=personal')
+  has('Bay Test Team')
+  actor = 'bay-reader'
+  await mount('/beta?mode=personal')
+  has('Review your invitation')
+  assert(!text(document.body).includes('bay-reviewer@example.org'))
+  await check()
+  await click('Accept reader invitation')
+  await mount('/beta?mode=personal')
+  has('Membership confirmed')
+  assert(!text(document.body).includes('Sandbox configuration'))
   console.log(
     'Total labels',
     buttons.size,

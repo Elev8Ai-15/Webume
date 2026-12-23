@@ -135,6 +135,16 @@ export function Admin({
   const [filter, select] = useState('All')
   const link = !demo && v.open && v.gate ? location.origin + '/access#join=' + v.gate.code : ''
   const mode = demo ? 'sample' : 'personal'
+  if (v.beta)
+    return (
+      <section className="panel pad stack">
+        <h2>Invitation only</h2>
+        <p>{v.name} is a private beta team. Manage its named invitations in the beta workspace.</p>
+        <a className="btn" href={'/beta?mode=' + mode + '&org=' + encodeURIComponent(v.id)}>
+          Private beta
+        </a>
+      </section>
+    )
   const rows = v.rows
     .filter(
       (x) => filter === 'All' || (filter === 'To review' ? needsOwner(x) : x.status === filter),

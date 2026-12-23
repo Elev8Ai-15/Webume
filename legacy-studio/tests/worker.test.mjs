@@ -132,6 +132,42 @@ test('compiled Worker enforces the request boundary and persists a sample throug
   const result16 = await renewal16(mode)
   assert.equal(result16.headers.get('cache-control'), 'private, no-store')
   assert.deepEqual((await result16.json()).teams, [])
+  const beta18 = (body, who = identity, headers = {}) =>
+    mf.dispatchFetch('http://localhost/api/beta', {
+      method: 'POST',
+      headers: {
+        ...who,
+        'Content-Type': 'application/json',
+        'X-Webume-Action': 'beta',
+        ...headers,
+      },
+      body: JSON.stringify(body),
+    })
+  assert.equal((await beta18(mode, {})).status, 401)
+  assert.equal((await beta18(mode, identity, { origin: 'https://other.example.org' })).status, 403)
+  assert.equal((await beta18(mode, identity, { 'X-Webume-Action': 'partners' })).status, 403)
+  for (const extra of [
+    { owner: 'other' },
+    { org: crypto.randomUUID() },
+    { as: crypto.randomUUID() },
+    { cmd: { type: 'sampleBeta', plan: 'pilot', confirm: true }, version: 0 },
+    { cmd: { type: 'setBeta', enabled: true, confirm: false } },
+  ]) {
+    assert.equal((await beta18({ ...mode, ...extra })).status, 400)
+  }
+  assert.equal(
+    (
+      await beta18({
+        mode: 'sample',
+        cmd: { type: 'sampleBeta', plan: 'team', confirm: true },
+        version: 10,
+      })
+    ).status,
+    409,
+  )
+  const result18 = await beta18(mode)
+  assert.equal(result18.headers.get('cache-control'), 'private, no-store')
+  assert.deepEqual((await result18.json()).list, [])
   const exec17 = (body, who = identity, headers = {}) =>
     mf.dispatchFetch('http://localhost/api/executive', {
       method: 'POST',

@@ -866,7 +866,11 @@ export function Tickets(props: Props & { marketOnly?: boolean }) {
       {reader &&
         !props.guided &&
         !props.marketOnly &&
-        (active ? (
+        (view.beta && !view.beta.allowed ? (
+          <aside className="notice">
+            New matches are locked. Check Private beta for the current status.
+          </aside>
+        ) : active ? (
           <aside className="notice">
             Finish your open answer before starting another comparison.
           </aside>

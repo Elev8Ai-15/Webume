@@ -1,0 +1,267 @@
+.bt {
+  font-variant-numeric: tabular-nums;
+}
+.bt .top {
+  width: min(89%, 1170px);
+}
+.bt .link {
+  min-height: 44px;
+}
+.bt .top button {
+  min-width: 42px;
+}
+.bt-heading h1 {
+  margin-top: 10px;
+}
+.bt .bt-heading select {
+  width: min(75vw, 315px);
+  text-overflow: ellipsis;
+}
+.bt-scope {
+  color: #bccbde;
+  max-width: 80ch;
+}
+.bt-feedback {
+  color: #a8e1d1;
+}
+.bt-feedback:empty {
+  display: none;
+}
+.bt-work,
+.bt-stack,
+.bt-form,
+.bt-columns,
+.bt-fields,
+.bt-plans {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+  align-items: start;
+}
+.bt-columns {
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+}
+.bt-card,
+.bt-hero {
+  min-width: 0;
+  background: linear-gradient(125deg, #142437, #0d192b);
+  border: 1px solid #304359;
+  border-radius: var(--r);
+  padding: clamp(18px, 2.4vw, 32px);
+}
+.bt h2 {
+  font-size: clamp(1.55rem, 2.4vw, 2rem);
+}
+.bt-card,
+.bt-hero {
+  overflow-wrap: anywhere;
+}
+.bt .bt-kicker {
+  color: var(--gold);
+  font-size: 0.9rem;
+  font-weight: 600;
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.bt-kicker + h2 {
+  margin-top: 12px;
+}
+.bt-hero,
+.bt-person,
+.bt-hero strong,
+.bt-plans span,
+.bt-check,
+.bt-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.bt-hero {
+  background:
+    radial-gradient(ellipse at right top, #45372d88, transparent 64%),
+    linear-gradient(120deg, #1c2c41, #121f31);
+  border-color: #514737;
+  flex-wrap: wrap;
+}
+.bt-hero h2 {
+  font-size: clamp(1.8rem, 3vw, 2.45rem);
+}
+.bt-hero strong {
+  color: var(--gold);
+  justify-content: start;
+}
+.bt-hero > div {
+  min-width: 0;
+}
+.bt-intro > svg,
+.bt-item svg,
+.bt-check svg {
+  color: var(--gold);
+}
+.bt-intro h2 {
+  margin: 18px 0 24px;
+}
+.bt-item,
+.bt-person {
+  border-top: 1px solid #334458;
+  margin-top: 16px;
+  padding-top: 16px;
+}
+.bt-person {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.bt-person .actions {
+  gap: 4px 16px;
+}
+.bt-check,
+.bt-item {
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+.bt-item svg,
+.bt-check svg {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+.bt small {
+  font-size: 0.91rem;
+  line-height: 1.55;
+}
+.bt .bt-check small,
+.bt-item small,
+.bt-person small {
+  margin-top: 3px;
+}
+.bt-check {
+  padding: 10px 0;
+}
+.bt-check[data-ok='true'] svg {
+  color: #95d9c6;
+}
+.bt-check[data-ok='true'] b {
+  font-weight: 400;
+  color: #d2dfeb;
+}
+.bt progress {
+  width: 100%;
+  height: 9px;
+  margin: 16px 0 11px;
+  accent-color: #a7dfce;
+}
+.bt .bt-next {
+  margin: 10px 0;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: #081526;
+  border: 1px solid #27394f;
+}
+.bt-next p {
+  margin: 0;
+}
+.bt-next .btn {
+  margin-top: 10px;
+}
+.bt-next .btn:first-child {
+  margin-top: 0;
+}
+.bt-price {
+  font: 1.4rem var(--serif);
+  color: var(--gold);
+  margin: 18px 0 4px;
+}
+.bt-form {
+  margin-top: 21px;
+}
+.bt-plans,
+.bt-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.bt-form label:not(.check) {
+  display: grid;
+  min-width: 0;
+}
+.bt-plans button {
+  border: 1px solid #374e65;
+  border-radius: 14px;
+  background: #0a1729;
+  text-align: left;
+  padding: 18px;
+  min-width: 0;
+}
+.bt-plans button:hover {
+  border-color: #a58b60;
+}
+.bt-plans button[aria-pressed='true'] {
+  background: linear-gradient(120deg, #312d28, #1c232e);
+  border-color: var(--gold);
+}
+.bt-plans span {
+  font-weight: 600;
+}
+.bt-plans button[aria-pressed='true'] span,
+.bt-plans strong {
+  color: var(--gold);
+}
+.bt-plans strong {
+  font: 2rem var(--serif);
+  display: block;
+  margin: 10px 0 2px;
+}
+.bt .bt-bottom {
+  gap: 10px 28px;
+}
+.bt .check input {
+  flex-shrink: 0;
+}
+.bt .ask {
+  flex-wrap: wrap;
+}
+.bt-card > .link {
+  margin-top: 6px;
+}
+@media (max-width: 930px) {
+  .bt-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  .bt .top {
+    width: 91%;
+    height: auto;
+    min-height: 68px;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .bt .bt-heading select {
+    width: min(85vw, 100%);
+  }
+  .bt .bt-heading .actions {
+    width: 100%;
+  }
+  .bt-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bt-plans {
+    gap: 9px;
+  }
+  .bt-plans button {
+    padding: 12px;
+  }
+  .bt-plans strong {
+    font-size: 1.72rem;
+  }
+  .bt .bt-next {
+    padding: 14px;
+  }
+  .bt-hero {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .bt .btn {
+    white-space: normal;
+  }
+}

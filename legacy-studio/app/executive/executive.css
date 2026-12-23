@@ -285,6 +285,11 @@
 @media (max-width: 620px) {
   .ex .top {
     width: 91%;
+    height: auto;
+    min-height: 68px;
+    padding-block: 8px;
+    flex-wrap: wrap;
+    gap: 6px;
   }
   .ex .ex-title {
     align-items: start;

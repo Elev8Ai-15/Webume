@@ -152,6 +152,7 @@ export function accessChange(
   now: number,
   demo: boolean,
 ) {
+  check(!o.beta, 'Use named invitations in Private beta for this organization.')
   const e = (o.enrollment ??= { applications: [] })
   const log = (detail: string) => o.log.unshift({ by: visitor?.email ?? 'Owner', detail, at: now })
   const byId = (id: string) => {
@@ -370,7 +371,7 @@ export function accessView(o: Organization, visitor: Actor | undefined, now: num
   const e = o.enrollment
   const gate = e?.gate
   const open = !!gate && gate.expires > now && !o.paused
-  const common = { id: o.id, name: o.name, paused: o.paused, open }
+  const common = { id: o.id, name: o.name, paused: o.paused, open, beta: !!o.beta }
   const project = (a: Application) => ({
     id: a.id,
     name: a.name,

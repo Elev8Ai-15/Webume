@@ -1,3 +1,4 @@
+import { betaEligibility } from './beta-eligibility.ts'
 import type { Proposal } from './renewals.ts'
 import type { FollowUp } from './retention.ts'
 import { activation } from './activation.ts'
@@ -91,6 +92,8 @@ export const requestSchema = z
   })
   .strict()
 export type Member = {
+  betaAccepted?: number
+  betaSeen?: string[]
   report?: PilotReport
   id: string
   email: string
@@ -132,6 +135,7 @@ type Trial = {
   score?: Ticket['score']
 }
 export type Organization = {
+  beta?: { created: number; enabled: boolean; revision?: number; seen?: string[] }
   renewals?: Proposal[]
   followUps?: FollowUp[]
   enrollment?: Enrollment
@@ -190,6 +194,15 @@ export function newOrg(name: string, demo: boolean, now: number, seed = false): 
       },
     ],
   }
+}
+export function activeTicketGrant(s: Studio, o: Organization, r: Trial, now: number) {
+  const g = o.grants.find((g) => g.id === r.grant)
+  return g &&
+    permitted(o, r.bill) &&
+    inspect(s, o, g, now, true) === 'Active' &&
+    o.members.some((x) => x.id === r.reader && !x.removed && x.joined)
+    ? g
+    : undefined
 }
 export function change(
   s: Studio,
@@ -254,6 +267,7 @@ export function change(
       log('Invited ' + a.email + ' as ' + a.role)
       break
     case 'join':
+      check(!o.beta || m?.betaAccepted, 'Review your invitation in Private beta first.')
       check(
         m &&
           (!m.reservedFor || m.reservedFor === user.userId) &&
@@ -394,6 +408,13 @@ export function change(
         ticketKey(a.ticket) && !o.runs.some((r) => ticketKey(r.ticket) === ticketKey(a.ticket)),
         'Use a new ticket reference.',
       )
+      if (o.beta) {
+        check(
+          m.betaAccepted && betaEligibility(s, o, mode, now).allowed,
+          'New matches are locked. Review the current beta checks with the owner.',
+        )
+        check(o.scope && norm(a.model) === norm(o.scope), 'Use the agreed beta scope.')
+      }
       const bill = activeBill(o, now)
       const pool = o.grants.filter(
         (g) =>
@@ -436,13 +457,8 @@ export function change(
     case 'grade': {
       const r = o.runs.find((r) => r.id === a.id)
       check(r?.grant && !r.score, 'This ticket is closed or unavailable.')
-      const g = getGrant(r.grant)
-      check(
-        permitted(o, r.bill) &&
-          inspect(s, o, g, now, true) === 'Active' &&
-          o.members.some((v) => v.id === r.reader && !v.removed && v.joined),
-        'Ticket access ended.',
-      )
+      const g = activeTicketGrant(s, o, r, now)
+      check(g, 'Ticket access ended.')
       if (a.type === 'answer') {
         check(
           m && m.id === r.reader && !r.response,
@@ -571,11 +587,7 @@ export function project(
   })
   const runs = o.runs.flatMap((r) => {
     const g = o.grants.find((g) => g.id === r.grant)
-    const open =
-      !!g &&
-      permitted(o, r.bill) &&
-      inspect(s, o, g, now, true) === 'Active' &&
-      !!o.members.find((x) => x.id === r.reader && !x.removed)
+    const open = !!activeTicketGrant(s, o, r, now)
     const reader = ready && r.reader === m?.id
     const grader = ready && open && g?.expert === m?.id && !!r.response && !r.score
     if (!owner && !reader && !grader) return []
@@ -645,12 +657,21 @@ export function project(
           state: stage(plan, o, now),
         }
       : undefined
+  const beta = o.beta
+    ? {
+        allowed:
+          (owner || ready) && betaEligibility(s, o, demo ? 'sample' : 'personal', now).allowed,
+      }
+    : undefined
+  const market = marketView(s, o, m, now, inspect)
+  if (beta && !beta.allowed) market.funded = false
   return {
+    beta,
     usage,
     renewal: !!(o.renewals?.length && (owner || (ready && m?.id === o.renewals[0].reader))),
     guide: activation(s, o, m, now, demo),
     ...pilotView(o, m, now),
-    market: marketView(s, o, m, now, inspect),
+    market,
     id: o.id,
     name: o.name,
     role: m?.role ?? ('owner' as const),

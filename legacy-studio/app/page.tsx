@@ -25,6 +25,7 @@ import {
   Repeat2,
   PanelsTopLeft,
   LayoutDashboard,
+  KeyRound,
   Users,
 } from 'lucide-react'
 import {
@@ -380,6 +381,14 @@ export default function Home() {
                   </span>
                   <span>View business</span>
                 </a>
+                <a href={'/beta?mode=' + mode} className="story-banner">
+                  <KeyRound aria-hidden="true" size={22} />
+                  <span>
+                    <b>Private beta</b>
+                    <small>Accept a role, prepare a team and check access.</small>
+                  </span>
+                  <span>Open beta</span>
+                </a>
                 <a href={'/partners?mode=' + mode} className="story-banner">
                   <Building2 aria-hidden="true" size={22} />
                   <span>
@@ -452,7 +461,7 @@ export default function Home() {
                   </span>
                   <span>Review pilot</span>
                 </a>
-                <a href={'/access?mode=' + mode} className="story-banner access-banner">
+                <a href={'/access?mode=' + mode} className="story-banner">
                   <Users aria-hidden="true" size={22} />
                   <span>
                     <b>Pilot access</b>
