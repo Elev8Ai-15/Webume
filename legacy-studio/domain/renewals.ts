@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { check, type Mode, type Studio } from './studio.ts'
 import {
   day,
+  freshPayment as fresh,
   held,
   left,
   localAction,
@@ -76,7 +77,6 @@ const listed = (b: Bill, mode: Mode) =>
   b.provider === (mode === 'sample' ? 'sample' : 'stripe') &&
   b.cents === plans[b.plan].cents &&
   b.uses === plans[b.plan].uses
-const fresh = (b: Bill, now: number) => b.provider === 'sample' || (b.checked ?? 0) > now - day
 function inspect(s: Studio, o: Organization, mode: Mode, now: number) {
   const p = o.renewals?.[0]
   const bills = o.billing?.bills ?? []
@@ -120,10 +120,11 @@ function inspect(s: Studio, o: Organization, mode: Mode, now: number) {
     p.accepted
   )
   const licensed = !!c.licenseEnd
+  const priorNeedsCheck = !!(activeInvoice && !bill?.paid && (!oldPaid || !fresh(prior, now)))
   const canPay = !!(
     activeInvoice &&
     !blocked &&
-    oldPaid &&
+    !priorNeedsCheck &&
     buyer &&
     !bill?.paid &&
     status === 'Open' &&
@@ -196,6 +197,7 @@ function inspect(s: Studio, o: Organization, mode: Mode, now: number) {
     status,
     licensed,
     canPay,
+    priorNeedsCheck,
     canInvoice,
     canStop,
     canRefresh,
@@ -306,7 +308,11 @@ function detail(s: Studio, o: Organization, m: Member | undefined, mode: Mode, n
           : d.status === 'Expired' || d.status === 'Used up'
             ? 'Finished'
             : 'Payment recorded'
-      return held(bill) ? 'On hold' : bill.session ? 'Payment pending' : 'Invoiced'
+      return held(bill) || d.priorNeedsCheck
+        ? 'On hold'
+        : bill.session
+          ? 'Payment pending'
+          : 'Invoiced'
     }
     if (!d.live) return 'Expired'
     if (!d.valid) return 'On hold'
@@ -331,6 +337,7 @@ function detail(s: Studio, o: Organization, m: Member | undefined, mode: Mode, n
         canCancel: d.canCancel,
         canInvoice: !!m && d.canInvoice,
         canPay: !!m && d.canPay,
+        priorNeedsCheck: d.priorNeedsCheck,
         canRefresh: !!m && d.canRefresh,
         canStop: !!m && d.canStop,
         waitingForTerm: !!(d.live && d.valid && p.accepted && !termAvailable(o, now)),

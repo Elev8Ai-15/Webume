@@ -32,6 +32,12 @@ export type Tools = {
   active: boolean
   ai: boolean
 }
+export const dollars = (c: number) =>
+  new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: c % 100 ? 2 : 0,
+  }).format((c || 0) / 100)
 export const currency = (n: number) =>
   new Intl.NumberFormat('en-US', {
     style: 'currency',

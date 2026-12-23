@@ -24,6 +24,7 @@ import {
   CalendarClock,
   Repeat2,
   PanelsTopLeft,
+  LayoutDashboard,
   Users,
 } from 'lucide-react'
 import {
@@ -370,6 +371,14 @@ export default function Home() {
                   <span>
                     Open stories <ChevronDown size={17} />
                   </span>
+                </a>
+                <a href={'/executive?mode=' + mode} className="story-banner">
+                  <LayoutDashboard aria-hidden="true" size={22} />
+                  <span>
+                    <b>Executive Command Center</b>
+                    <small>Review test revenue, customers, royalties and open work.</small>
+                  </span>
+                  <span>View business</span>
                 </a>
                 <a href={'/partners?mode=' + mode} className="story-banner">
                   <Building2 aria-hidden="true" size={22} />

@@ -1,4 +1,5 @@
 import { author, orgCases } from './contributions.ts'
+import { activeRequests, waitingRequests } from './pilot.ts'
 import { inspect, norm } from './licenses.ts'
 import type { Bill } from './billing.ts'
 import type { Organization } from './partners.ts'
@@ -59,7 +60,10 @@ export function ledgerIssues(s: Studio, o: Organization, amount: number) {
     refs.add(d.ref)
     runs.add(d.run)
   }
+  const sessions = new Set<string>()
   for (const b of o.billing?.bills ?? []) {
+    if (b.session && sessions.has(b.session)) issues.add('Repeated checkout session')
+    if (b.session) sessions.add(b.session)
     if (b.charge && charges.has(b.charge)) issues.add('Repeated charge')
     if (b.charge) charges.add(b.charge)
     if (b.refunded > b.cents || b.uses < o.runs.filter((r) => r.bill === b.id).length)
@@ -112,7 +116,7 @@ export function setup(s: Studio, o: Organization, now: number) {
     joined: readers.length,
     reviewers: qualified.length,
     invites: o.members.filter((m) => !m.removed && !m.joined && m.expires > now).length,
-    reports: readers.filter((m) => m.report && m.report.expires > now).length,
-    followUps: readers.filter((m) => m.report?.receipt?.followUp).length,
+    reports: o.paused ? 0 : readers.filter((m) => m.report && m.report.expires > now).length,
+    followUps: waitingRequests(o, activeRequests(o, now)).length,
   }
 }

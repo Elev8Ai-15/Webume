@@ -3,7 +3,7 @@ import { check, type Mode, type Studio } from './studio.ts'
 import { change, type Organization } from './partners.ts'
 import { practicePilot } from './revenue.ts'
 import { day, held, numberOf, plans, report } from './billing.ts'
-import { comparisonSummary } from './pilot.ts'
+import { activeRequests, comparisonSummary, waitingRequests } from './pilot.ts'
 
 export const reasons = ['Pilot check-in', 'Renewal review', 'Setup support'] as const
 export const outcomes = [
@@ -57,19 +57,6 @@ export const retentionRequest = z
 export type RetentionInput = z.infer<typeof retentionRequest>
 export type RetentionAction = NonNullable<RetentionInput['cmd']>
 const dateKey = (time: number) => new Date(time).toISOString().slice(0, 10)
-const activeRequests = (o: Organization, now: number) =>
-  o.paused
-    ? []
-    : o.members.flatMap((m) => {
-        const r = m.report
-        return m.role === 'reader' &&
-          !m.removed &&
-          m.joined &&
-          r?.receipt?.followUp &&
-          r.expires > now
-          ? [{ id: r.id, reader: m.email, at: r.receipt.at, expires: r.expires }]
-          : []
-      })
 function createDemo(s: Studio, mode: Mode, now: number) {
   check(mode === 'sample', 'Use Sample to try a renewal review.')
   const team = practicePilot(s, mode, now - 25 * day, 'retention')
@@ -240,7 +227,7 @@ export function customer(s: Studio, o: Organization, now: number) {
         : Number(!!a.closed) - Number(!!b.closed) || a.due.localeCompare(b.due),
     )
   const open = tasks.filter((t) => !t.closed)
-  const incoming = requests.filter((r) => !o.followUps?.some((t) => t.report === r.id))
+  const incoming = waitingRequests(o, requests)
   const due = open.filter((t) => t.due <= today || t.inactive).length + incoming.length
   const intent = tasks.find(
     (t) =>

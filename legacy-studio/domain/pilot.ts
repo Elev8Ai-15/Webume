@@ -10,6 +10,23 @@ export const pilotActions = [
 ] as const
 type PilotAction = z.infer<(typeof pilotActions)[number]>
 
+export const activeRequests = (o: Organization, now: number) =>
+  o.paused
+    ? []
+    : o.members.flatMap((m) => {
+        const r = m.report
+        return m.role === 'reader' &&
+          !m.removed &&
+          m.joined &&
+          r?.receipt?.followUp &&
+          r.expires > now
+          ? [{ id: r.id, reader: m.email, at: r.receipt.at, expires: r.expires }]
+          : []
+      })
+
+export const waitingRequests = (o: Organization, live: ReturnType<typeof activeRequests>) =>
+  live.filter((r) => !o.followUps?.some((t) => t.report === r.id))
+
 function median(values: number[]) {
   if (!values.length) return null
   const ordered = [...values].sort((a, b) => a - b)

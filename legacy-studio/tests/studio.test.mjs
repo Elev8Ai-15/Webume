@@ -348,9 +348,9 @@ const qualify = {
   reference: 'Training record Q-14',
   confirm: true,
 }
-async function team(t) {
+async function team(t, start = Date.UTC(2026, 11, 20)) {
   const db = await dbTest(t)
-  let now = Date.UTC(2026, 11, 20)
+  let now = start
   const state = () => load(db, partition('a', 'personal'))
   const studio = async (cmd) => apply(db, actor, 'personal', (await state()).version, cmd)
   const a = await studio({ type: 'chapter', data: src.chapters[0] })
@@ -1124,7 +1124,7 @@ test('All fictional marketplace examples match their intended case and only that
 })
 
 test('Three personal accounts complete a purchase request, mocked Checkout, last use, reply and refund', async (t) => {
-  const { db, orgId, state, owner, act, issue } = await team(t)
+  const { db, orgId, state, owner, act, issue } = await team(t, now)
   const id = await issue(1, 10)
   await owner(publish(id))
   const buyer = async (cmd) => (await act(reader, cmd)).view
@@ -1239,6 +1239,7 @@ test('Every write path enforces the same transport rules and byte limits without
     'sales',
     'retention',
     'renewals',
+    'executive',
     'call',
   ]) {
     const make = (body, headers = {}) =>
@@ -3266,7 +3267,7 @@ test('Renewal Personal binds checkout to the joined account, verifies test payme
   const guest = { userId: 'other-reader', email: 'second-reader@example.org' }
   await owner({ type: 'invite', role: 'reader', email: guest.email })
   await act(guest, join)
-  const { session, charge, fetchStub, calls } = paymentSetup()
+  const { session, charge, fetchStub, calls, fixtures } = paymentSetup()
   const bill = async (cmd, at = now) =>
     revenue(
       db,
@@ -3322,6 +3323,10 @@ test('Renewal Personal binds checkout to the joined account, verifies test payme
     payment_status: 'unpaid',
     client_reference_id: invoice.id,
   })
+  await assert.rejects(buy('checkout'), /session does not match/)
+  assert.equal((await state()).data.organizations[0].billing.bills[0].session, undefined)
+  session.id = 'cs_test_renewal'
+  fixtures['checkout/sessions/cs_test_renewal'] = session
   charge.id = 'ch_renewal'
   charge.created = later / 1000
   const open = await buy('checkout')
@@ -3351,4 +3356,179 @@ test('Renewal Personal binds checkout to the joined account, verifies test payme
   assert.equal((await state()).data.organizations[0].billing.bills.length, 2)
   await owner({ type: 'remove', id: customer.id })
   await assert.rejects(send(reader))
+})
+
+import { collections, executiveSnapshot } from '../domain/executive.ts'
+import { walkthrough } from '../domain/executive-demo.ts'
+import { executive } from '../domain/executive-store.ts'
+test('Executive collections preserve cents, empty intervals and partial UTC cutoffs', () => {
+  for (const n of [7, 30, 90]) {
+    const start = Math.floor(now / day) * day - (n - 1) * day
+    const earlier = start - n * day
+    const prior = now - n * day
+    const payments = [earlier - 1, earlier, prior, prior + 1, start - 1, start, now, now + 1].map(
+      (at, i) => ({ at, cents: 100 + i }),
+    )
+    const data = collections(payments, now, n)
+    assert.equal(data.current, 211)
+    assert.equal(data.previous, 203)
+    assert.equal(data.bars[0].start, start)
+    assert.equal(data.bars.at(-1).end, now)
+    assert.equal(data.bars[1].count, 0)
+    assert.equal(
+      data.bars.reduce((v, b) => v + b.cents, 0),
+      211,
+    )
+    for (let i = 1; i < data.bars.length; i++)
+      assert.equal(data.bars[i].start, data.bars[i - 1].end + 1)
+  }
+})
+test('Executive walkthrough commits one revision, resists double submission and isolates owners and modes', async (t) => {
+  const db = await dbTest(t)
+  const read = (who = actor, mode = 'sample') => executive(db, who, { mode }, now)
+  const cmd = { type: 'walkthrough', confirm: true }
+  const add = (version, mode = 'sample') => executive(db, actor, { mode, cmd, version }, now)
+  assert.equal((await read()).version, 0)
+  await assert.rejects(add(0, 'personal'))
+  const results = await Promise.allSettled([add(0), add(0)])
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1)
+  assert(results.find((r) => r.status === 'rejected').reason instanceof Conflict)
+  await assert.rejects(add(1))
+  const current = await read()
+  assert.equal(current.version, 1)
+  assert.equal(current.teams.length, 4)
+  assert.equal(current.totals.gross, 290000)
+  assert.equal(current.periods[30].current, 240000)
+  assert.equal(current.periods[7].current, 90000)
+  assert.equal(current.periods[90].current, 290000)
+  assert.equal(current.sales.metrics.funded, 1)
+  assert.equal(current.retention.repeat, 1)
+  assert.equal(current.retention.due, 1)
+  assert.equal(current.totals.monthly, 90000)
+  assert.equal(current.totals.contributor, 2500)
+  assert.equal(current.totals.owner, 10000)
+  assert.equal(current.totals.distributed, 2500)
+  assert.equal(current.totals.flagged, 2500)
+  assert.equal(current.totals.net, 277500)
+  assert.equal(current.alerts[0].org, 'pilot-drill')
+  assert.deepEqual((await read(other)).teams, [])
+  assert.deepEqual((await read(actor, 'personal')).teams, [])
+  const { data } = await load(db, partition(actor.userId, 'sample'))
+  const raw = JSON.stringify(current)
+  for (const str of [
+    data.sales.leads[0].goal,
+    data.sales.leads[0].email,
+    data.cases[0].clue,
+    '@example.org',
+    'WU-',
+    ...data.organizations.flatMap((o) => o.billing.bills.map((b) => b.id)),
+  ])
+    assert(!raw.includes(str))
+  for (const key of Object.keys(report(data, data.organizations[0], now).metrics))
+    assert.equal(
+      current.totals[key],
+      data.organizations.reduce((sum, o) => sum + report(data, o, now).metrics[key], 0),
+    )
+})
+test('Executive totals respond to stops, disputes, refunds, expiry and held credits without rewriting gross receipts', async () => {
+  const s = sample()
+  updateRetention(s, 'sample', { type: 'demo', confirm: true }, now)
+  const original = structuredClone(s.organizations[0])
+  await walkthrough(s, 'sample', now)
+  assert.deepEqual(
+    s.organizations.find((o) => o.id === original.id),
+    original,
+  )
+  const view = (at = now) => executiveSnapshot(s, 'sample', 1, at)
+  const orchard = s.organizations.find((o) => o.id === 'executive-sample')
+  const term = orchard.billing.bills[0]
+  assert.equal(view(term.until).totals.monthly, 0)
+  localAction(orchard, { type: 'stop', id: term.id, confirm: true }, 'sample', now)
+  assert.equal(view().totals.stopping, 1)
+  assert.equal(view().totals.monthly, 0)
+  localAction(orchard, { type: 'resume', id: term.id, confirm: true }, 'sample', now)
+  term.disputed = true
+  assert.equal(view().retention.repeat, 0)
+  assert.equal(view().totals.monthly, 0)
+  term.disputed = false
+  const bay = s.organizations.find((o) => o.id === original.id)
+  localAction(bay, { type: 'refund', id: bay.billing.bills[0].id, confirm: true }, 'sample', now)
+  assert.equal(view().totals.heldAmount, 5000)
+  assert.equal(view().totals.refunds, 50000)
+  assert.equal(view().totals.gross, 290000)
+  assert.equal(view().periods[30].current, 240000)
+  assert.equal(view().retention.paid, 3)
+  assert.equal(view().retention.repeat, 1)
+})
+test('Only the latest paid Team term with current verification counts as recurring', async () => {
+  const s = sample()
+  await walkthrough(s, 'sample', now)
+  const o = s.organizations.find((x) => x.id === 'executive-sample')
+  const b = o.billing.bills[0]
+  Object.assign(b, {
+    provider: 'stripe',
+    subscription: 'sub_fixture',
+    subscriptionState: 'active',
+    checked: now,
+  })
+  const m = (at = now) => report(s, o, at).metrics.monthly
+  assert.equal(m(now + day - 1), 90000)
+  assert.equal(m(now + day), 0)
+  assert.equal(m(now - 1), 0)
+  const summary = executiveSnapshot(s, 'sample', 0, now + day)
+  assert.equal(summary.totals.monthly, 0)
+  assert(summary.alerts.some((a) => a.org === o.id && a.title === 'Refresh payment verification'))
+  b.subscriptionState = 'past_due'
+  assert.equal(m(), 0)
+  b.subscriptionState = 'active'
+  const staleCopy = { ...b, id: 'legacy-team' }
+  delete b.paid
+  o.billing.bills.splice(1, 0, staleCopy)
+  assert.equal(m(), 0)
+  b.voided = now
+  assert.equal(m(), 90000)
+})
+test('An open renewal needs a freshly checked prior Pilot, and refresh is still available for an existing session', () => {
+  const { s, o, member, reply } = practice16('team')
+  reply('accept')
+  reply('invoice')
+  const [b, prior] = o.billing.bills
+  b.provider = prior.provider = 'stripe'
+  prior.checked = now
+  const at = now + day
+  const buy = () =>
+    renewalChange(s, o, member, 'personal', respond16('checkout', o.renewals[0].id), at)
+  const offer = (t) => renewalView(s, o, member, 'personal', t).team.offer
+  assert(offer(at - 1).canPay)
+  assert(!offer(at).canPay)
+  assert.equal(offer(at).state, 'On hold')
+  assert.throws(buy)
+  b.session = 'cs_test_renew'
+  assert(offer(at).canRefresh)
+  prior.checked = at
+  assert.equal(buy().id, b.id)
+  prior.disputed = true
+  assert.throws(buy)
+})
+test('Revenue and retention share the live, unassigned reader queue and retire expired requests', () => {
+  const s = sample()
+  updateRetention(s, 'sample', { type: 'demo', confirm: true }, now)
+  const o = s.organizations[0]
+  const r = o.members.find((m) => m.role === 'reader').report
+  const count = (t) => report(s, o, t).setup.followUps
+  assert.equal(count(now), 1)
+  assert.equal(count(r.expires), 0)
+  o.paused = true
+  assert.equal(count(now), 0)
+  o.paused = false
+  const due = new Date(now + day).toISOString().slice(0, 10)
+  updateRetention(
+    s,
+    'sample',
+    { type: 'plan', org: o.id, report: r.id, due, note: 'Review term', confirm: true },
+    now,
+  )
+  assert.equal(count(now), 0)
+  assert.equal(retentionSnapshot(s, 'sample', 1, now).stats.due, 0)
+  assert.equal(retentionSnapshot(s, 'sample', 1, now + day).stats.due, 1)
 })

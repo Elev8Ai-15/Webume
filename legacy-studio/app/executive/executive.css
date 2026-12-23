@@ -1,0 +1,355 @@
+.ex {
+  font-variant-numeric: tabular-nums;
+}
+.ex .top {
+  width: min(89%, 1170px);
+}
+.ex .top button {
+  min-width: 40px;
+  min-height: 44px;
+}
+.ex .ex-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.ex-title h1 {
+  margin: 10px 0;
+}
+.ex h2 {
+  font-size: clamp(1.45rem, 2.1vw, 1.7rem);
+}
+.ex-message {
+  color: #a8dfce;
+}
+.ex-message:empty {
+  display: none;
+}
+.ex-demo,
+.ex-balance {
+  padding: 20px 24px;
+  border: 1px solid #65553f;
+  border-radius: var(--r);
+  background: linear-gradient(105deg, #312c28, #171f2d);
+}
+.ex-demo > div,
+.ex-balance > div {
+  flex: 1 1 55%;
+}
+.ex-demo small,
+.ex-balance small {
+  margin-top: 4px;
+  color: #c5cbd6;
+}
+.ex-balance {
+  background: #132234;
+  border-color: #2b4058;
+}
+.ex-balance h2 {
+  color: var(--gold);
+}
+.ex-card,
+.ex-indicators {
+  background: linear-gradient(120deg, #142336, #0f1a2a);
+  border: 1px solid #2d4056;
+  border-radius: var(--r);
+  min-width: 0;
+}
+.ex-card {
+  padding: clamp(18px, 2.1vw, 26px);
+}
+.ex-grid,
+.ex-three,
+.ex-two {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.ex-two {
+  grid-template-columns: 1.48fr 1fr;
+  gap: 18px;
+  align-items: start;
+}
+.ex-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+.ex-grid a {
+  display: block;
+  color: var(--fg);
+  text-decoration: none;
+  padding: clamp(16px, 2vw, 25px);
+  border-radius: var(--r);
+}
+.ex-grid a:hover,
+.ex-alert:hover {
+  background: #20344b;
+}
+.ex-grid a div,
+.ex-count {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--gold);
+  font-size: 0.91rem;
+}
+.ex-grid a div svg:last-child {
+  margin-left: auto;
+  color: var(--muted);
+}
+.ex-grid strong,
+.ex-total {
+  display: block;
+  font: 400 clamp(1.88rem, 3vw, 2.75rem)/1.13 var(--serif);
+  margin: 13px 0 6px;
+  letter-spacing: -0.045em;
+  overflow-wrap: anywhere;
+}
+.ex-total {
+  color: var(--gold);
+}
+.ex-window {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  background: #0a1524;
+  border-radius: 10px;
+}
+.ex-window button {
+  border-radius: 8px;
+  font-size: 0.86rem;
+  min-height: 38px;
+  padding: 6px 12px;
+  color: #b8c4d5;
+}
+.ex-window button[aria-pressed='true'] {
+  background: #31445b;
+  color: #ffdfa7;
+}
+.ex-bars {
+  display: flex;
+  gap: 5px;
+  margin: 24px 0 12px;
+}
+.ex-bars button {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.ex-track {
+  display: flex;
+  align-items: end;
+  width: 100%;
+  height: 136px;
+  background: linear-gradient(#43577277 1px, transparent 1px) 0 0/100% 25%;
+  border-bottom: 1px solid #53687f;
+}
+.ex-track span {
+  display: block;
+  min-height: 2px;
+  width: 73%;
+  margin-inline: auto;
+  border-radius: 6px 6px 0 0;
+  background: linear-gradient(#f2d5a2, #af8b54);
+}
+.ex-tick {
+  line-height: 1.25;
+  font-size: 0.78rem;
+}
+.ex-bars button:is(:hover, [aria-pressed='true']) {
+  color: #a1e9d4;
+}
+.ex-bars button:is(:hover, [aria-pressed='true']) .ex-track {
+  background-color: #95d5cc12;
+}
+.ex-bars button:is(:hover, [aria-pressed='true']) .ex-track span {
+  background: #a1e9d4;
+}
+.ex-detail {
+  color: #d0dae6;
+  min-height: 2em;
+}
+.ex-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 0;
+  text-decoration: none;
+  color: var(--fg);
+  border-top: 1px solid #2b3c50;
+  font-size: 0.95rem;
+}
+.ex-alert:first-of-type {
+  margin-top: 17px;
+}
+.ex-alert small {
+  margin-bottom: 2px;
+}
+.ex-alert svg {
+  color: var(--muted);
+}
+.ex [data-priority='Resolve'] {
+  color: #ffafa4;
+}
+.ex [data-priority='Review'] {
+  color: var(--gold);
+}
+.ex [data-priority='Plan'] {
+  color: #9bd9cc;
+}
+.ex-three :is(dt, dd) {
+  margin: 0;
+  text-transform: none;
+  color: inherit;
+  font: inherit;
+}
+.ex-three dd {
+  font-weight: 600;
+}
+.ex-three p {
+  font-size: 0.95rem;
+}
+.ex-three .ex-line,
+.ex-step {
+  font-size: 0.93rem;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+.ex-step {
+  display: grid;
+  grid-template-columns: 6.4em 1fr 2em;
+  align-items: center;
+  gap: 6px;
+}
+.ex-step progress {
+  width: 100%;
+  height: 8px;
+  accent-color: #e9c58a;
+}
+.ex-step b {
+  text-align: right;
+}
+.ex-three small {
+  margin: 14px 0 9px;
+}
+.ex-three a {
+  margin-top: 10px;
+}
+.ex-accounts :is(input, select) {
+  width: 210px;
+  min-height: 44px;
+  padding: 10px 12px;
+}
+.ex-table {
+  margin-top: 18px;
+}
+.ex-row {
+  display: grid;
+  grid-template-columns: 1.3fr 1.15fr 1fr 0.9fr 1.35fr;
+  gap: 12px;
+  align-items: center;
+  border-top: 1px solid #32435b;
+  padding: 16px 0;
+  font-size: 0.95rem;
+}
+.ex-row .actions {
+  gap: 6px 12px;
+}
+.ex-links {
+  gap: 14px 28px;
+}
+.ex .link {
+  min-height: 38px;
+}
+@media (max-width: 1000px) {
+  .ex-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ex-two,
+  .ex-three {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ex-row {
+    grid-template-columns: 1fr 1fr;
+  }
+  .ex-row .actions {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 620px) {
+  .ex .top {
+    width: 91%;
+  }
+  .ex .ex-title {
+    align-items: start;
+  }
+  .ex .ex-title h1 {
+    font-size: 2.15rem;
+  }
+  .ex-title .btn {
+    min-height: 42px;
+  }
+  .ex-grid a {
+    padding: 15px 11px;
+  }
+  .ex-grid a div {
+    font-size: 0.82rem;
+    gap: 5px;
+  }
+  .ex-grid strong {
+    font-size: 1.8rem;
+  }
+  .ex-grid a div svg:last-child {
+    display: none;
+  }
+  .ex-grid small {
+    font-size: 0.81rem;
+  }
+  .ex-demo,
+  .ex-balance {
+    padding: 17px;
+  }
+  .ex-accounts .actions,
+  .ex-accounts :is(input, select) {
+    width: 100%;
+  }
+  .ex-bars {
+    gap: 2px;
+  }
+  .ex-tick {
+    font-size: 0.73rem;
+    max-width: 29px;
+  }
+  .ex-track {
+    height: 112px;
+  }
+  .ex-step progress {
+    min-width: 0;
+  }
+  .ex .link {
+    min-height: 44px;
+  }
+  .ex-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ex .ex-window button {
+    min-height: 44px;
+  }
+}
+@media (max-width: 375px) {
+  .ex-grid svg {
+    display: none;
+  }
+  .ex-tick {
+    font-size: 0.66rem;
+  }
+  .ex .top .actions {
+    gap: 0;
+  }
+}

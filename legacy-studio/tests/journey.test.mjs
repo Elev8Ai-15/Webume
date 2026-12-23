@@ -93,6 +93,7 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   const { createRoot } = await import('react-dom/client')
   const Home = (await import('../app/page.tsx')).default
   const Room = (await import('../app/interview/room.tsx')).default
+  const Executive = (await import('../app/executive/desk.tsx')).default
   const Renewals = (await import('../app/renewals/desk.tsx')).default
   const Retention = (await import('../app/retention/desk.tsx')).default
   const Activation = (await import('../app/activate/studio.tsx')).default
@@ -125,29 +126,31 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
     root = createRoot(one('#root'))
     root.render(
       React.createElement(
-        path.startsWith('/renewals')
-          ? Renewals
-          : path.startsWith('/retention')
-            ? Retention
-            : path.startsWith('/activate')
-              ? Activation
-              : path.startsWith('/plans')
-                ? Plans
-                : path.startsWith('/launch')
-                  ? Launch
-                  : path.startsWith('/access')
-                    ? Access
-                    : path.startsWith('/marketplace')
-                      ? Market
-                      : path.startsWith('/revenue')
-                        ? Dashboard
-                        : path.startsWith('/partners')
-                          ? Hub
-                          : path.startsWith('/interview')
-                            ? Room
-                            : path.startsWith('/stories')
-                              ? Stories
-                              : Home,
+        path.startsWith('/executive')
+          ? Executive
+          : path.startsWith('/renewals')
+            ? Renewals
+            : path.startsWith('/retention')
+              ? Retention
+              : path.startsWith('/activate')
+                ? Activation
+                : path.startsWith('/plans')
+                  ? Plans
+                  : path.startsWith('/launch')
+                    ? Launch
+                    : path.startsWith('/access')
+                      ? Access
+                      : path.startsWith('/marketplace')
+                        ? Market
+                        : path.startsWith('/revenue')
+                          ? Dashboard
+                          : path.startsWith('/partners')
+                            ? Hub
+                            : path.startsWith('/interview')
+                              ? Room
+                              : path.startsWith('/stories')
+                                ? Stories
+                                : Home,
       ),
     )
     await settle()
@@ -1399,6 +1402,65 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   await mount('/renewals?mode=personal')
   has('Review your next term')
   assert(!text(document.body).includes('Juniper'))
+  actor = 'executive-owner'
+  const dashboard17 = '/executive?mode=sample'
+  await mount('/?mode=sample')
+  assert(one('a[href="/executive?mode=sample"]'))
+  await mount(dashboard17)
+  has('Executive Command Center')
+  await click('Add sample customers')
+  has('$2,900')
+  has('$2,400')
+  has('Orchard Paper')
+  has('Reconcile royalty transfer')
+  assert(!btn('Add sample customers'))
+  await click('Show all 5 actions')
+  has('Guide the first match')
+  await click('Show fewer actions')
+  const recovery = one('a.ex-alert').getAttribute('href')
+  assert.equal(recovery, '/launch?mode=sample&org=pilot-drill')
+  await click('7 days')
+  assert.equal(text(one('.ex-total')), '$900')
+  await press(all('.ex-bars button')[4])
+  has('$900 · 1 payment')
+  await click('90 days')
+  assert.equal(text(one('.ex-total')), '$2,900')
+  await click('30 days')
+  assert.equal(text(one('.ex-total')), '$2,400')
+  await set('Organization filter', 'Repeat customers')
+  assert.equal(all('.ex-row').length, 1)
+  await set('Search organizations', 'unknown')
+  has('No organizations match')
+  await click('Clear filters')
+  await set('Search organizations', 'bayline')
+  assert.equal(all('.ex-row').length, 1)
+  const follow = one('.ex-row a[href^="/retention"]').getAttribute('href')
+  assert.equal(follow, '/retention?mode=sample&org=retention-sample')
+  await click('Export summary')
+  const summary17 = await read('Webume-executive-sample-30d.csv')
+  assert(summary17.includes('2900.00') && summary17.includes('2400.00'))
+  assert(!/Orchard|Bayline|Cedar|Willow|example.org|pilot-drill|WU-/.test(summary17))
+  await click('Refresh dashboard')
+  has('Showing 1 of 4')
+  const finance17 = one('.ex-indicators a').getAttribute('href')
+  await mount(finance17)
+  has('Export financial report')
+  has('$2,900')
+  await mount(follow)
+  has('Bayline Packaging')
+  await mount(recovery)
+  has('Cedar Supply')
+  has('Transfer needs review')
+  await click('Run reconciliation')
+  has('Payments and transfer records agree')
+  await mount(dashboard17)
+  assert(!text(document.body).includes('Reconcile royalty transfer'))
+  has('$2,775 before other costs')
+  assert(!btn('Add sample customers'))
+  await mount('/executive?mode=personal')
+  has('Start with a customer')
+  assert(!btn('Add sample customers'))
+  assert(!text(document.body).includes('Bayline'))
   console.log(
     'Total labels',
     buttons.size,

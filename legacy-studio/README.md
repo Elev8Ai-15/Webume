@@ -1,8 +1,10 @@
 # Webume | Legacy Intelligence
 
-Private pilot studio for preserving the expertise behind a career. Read docs/PLAN.md for the design, docs/OPERATIONS.md for the architecture and integration/webume/README.md for the optional source-side export route. This standalone v16 app has its own dependency lock, build and test commands. Run them inside the legacy-studio directory. The original Webume application remains at the repository root.
+Private pilot studio for preserving the expertise behind a career. Read docs/PLAN.md for the design, docs/OPERATIONS.md for the architecture and integration/webume/README.md for the optional source-side export route. This standalone v17 app has its own dependency lock, build and test commands. Run them inside the legacy-studio directory. The original Webume application remains at the repository root.
 
 ## Try it
+
+- Open **Executive Command Center** from Overview. In Sample choose **Add sample customers** if available. Inspect the chart, follow an alert and export aggregate results. See [Executive guide and cleanup audit](docs/EXECUTIVE-AUDIT.md).
 
 - Choose **Sample → Renewals → Start renewal walkthrough**. Offer a second Pilot or a monthly Team plan, switch to the customer and follow approval through payment and access. See [Renewals](docs/RENEWALS.md).
 - Choose **Sample → Customer retention → Start retention sample**. Plan a reader follow-up, review the evidence and check what qualifies as a repeat payment. See [Customer retention](docs/RETENTION.md).
@@ -24,7 +26,7 @@ Private pilot studio for preserving the expertise behind a career. Read docs/PLA
 - Employer view prints a profile and can save a portable web page. Inspect it before sharing. Private data export contains sensitive notes and is intended only for the owner. Archive export is one-way. Import accepts a career profile, not a full workspace backup.
 
 ## Stability checks
-Run `npm run verify` after installing dependencies for the complete automated check. See [the calibration and stability audit](docs/STABILITY-AUDIT.md) for tested behavior, limits and follow-up.
+Run `npm run verify` after installing dependencies for the complete automated check. See [Phase 17 verification](docs/EXECUTIVE-AUDIT.md) and the [earlier calibration audit](docs/STABILITY-AUDIT.md) for coverage and limits.
 
 ## Portable development setup
 Use Node.js 24, npm and a modern browser. Unzip first. In the directory containing package.json run the following commands in order. The migration is for a fresh local database only.

@@ -118,6 +118,10 @@ function Proposal(props: Props) {
   const next = () => {
     if (p.closed) return 'This proposal has closed. No further action is required.'
     if (t.paused) return 'The organization is paused. Restore access in Organizations.'
+    if (p.priorNeedsCheck)
+      return t.owner
+        ? 'Check the previous Pilot payment in Revenue before the customer continues checkout.'
+        : 'Ask the owner to verify the previous Pilot payment before continuing checkout.'
     if (p.state === 'On hold')
       return 'Review the account, billing checks and customer assignment with the owner before proceeding.'
     if (p.ready)

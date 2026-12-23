@@ -52,20 +52,30 @@ export function prepare(
   return practicePilot(s, mode, now)
 }
 export const renewalSample = { id: 'renewal-sample', name: 'Juniper Cartons' }
+const pilots = {
+  revenue: { id: 'demo-coast', name: 'Coastline Cartons', code: 'CC-', agreement: 'SAMPLE-COAST' },
+  retention: {
+    id: 'retention-sample',
+    name: 'Bayline Packaging',
+    code: 'BP-',
+    agreement: 'SAMPLE-BAY',
+  },
+  renewal: { ...renewalSample, code: 'JC-', agreement: 'SAMPLE-JUNIPER' },
+  executive: {
+    id: 'executive-sample',
+    name: 'Orchard Paper',
+    code: 'OP-',
+    agreement: 'SAMPLE-ORCHARD',
+  },
+}
 export function practicePilot(
   s: Studio,
   mode: Mode,
   now: number,
-  variant: 'revenue' | 'retention' | 'renewal' = 'revenue',
+  variant: keyof typeof pilots = 'revenue',
 ) {
-  const retention = variant === 'retention'
-  const renewal = variant === 'renewal'
-  const idForPilot = renewal ? renewalSample.id : retention ? 'retention-sample' : 'demo-coast'
-  const company = renewal
-    ? renewalSample.name
-    : retention
-      ? 'Bayline Packaging'
-      : 'Coastline Cartons'
+  const renewal = variant === 'renewal' || variant === 'executive'
+  const { id: idForPilot, name: company, code, agreement } = pilots[variant]
   check(
     mode === 'sample' &&
       s.organizations.length < 12 &&
@@ -115,7 +125,7 @@ export function practicePilot(
       id,
       days: renewal ? 90 : 30,
       limit: renewal ? 18 : 5,
-      agreement: renewal ? 'SAMPLE-JUNIPER' : retention ? 'SAMPLE-BAY' : 'SAMPLE-COAST',
+      agreement,
       confirm: true,
     },
     actor,
@@ -128,7 +138,7 @@ export function practicePilot(
       reader,
       {
         type: 'test',
-        ticket: (renewal ? 'JC-' : retention ? 'BP-' : 'CC-') + (601 + i),
+        ticket: code + (601 + i),
         model: source.model,
         query: source.symptom + '. ' + source.clue,
         baseline: 'Review the handoff between shifts.',

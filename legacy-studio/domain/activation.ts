@@ -1,4 +1,4 @@
-import { day, held, stage } from './billing.ts'
+import { freshPayment, held, stage } from './billing.ts'
 import { orgCases } from './contributions.ts'
 import { eligible, inspect, norm, qualified } from './licenses.ts'
 import type { Member, Organization } from './partners.ts'
@@ -124,7 +124,7 @@ export function activation(
   if (
     bill !== o.billing?.bills.find((b) => !b.voided) ||
     stage(bill, o, now) !== 'Active' ||
-    (bill.provider === 'stripe' && (bill.checked ?? 0) <= now - day)
+    !freshPayment(bill, now)
   )
     return reviewer ? wait : route('billing', 'owner')
 

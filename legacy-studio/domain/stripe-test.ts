@@ -244,6 +244,7 @@ export async function stripeAction(
     check(
       s.id.startsWith('cs_test_') &&
         (!bill.session || s.id === bill.session) &&
+        !bills.some((other) => other !== bill && other.session === s.id) &&
         s.client_reference_id === bill.id &&
         s.mode === mode &&
         s.amount_total === bill.cents,

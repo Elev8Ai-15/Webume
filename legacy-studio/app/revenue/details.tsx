@@ -2,14 +2,9 @@
 import { Printer, Download, Banknote, PackageOpen, LockKeyhole } from 'lucide-react'
 import { plans, type BillingCommand, type Report } from '@/domain/billing'
 import type { Statement } from '@/domain/revenue-store'
-import { Ask, csv, date } from '../shared'
+import { Ask, csv, date, dollars } from '../shared'
 import { Status } from '../partners/forms'
-export const dollars = (c: number) =>
-  new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    minimumFractionDigits: c % 100 ? 2 : 0,
-  }).format((c || 0) / 100)
+export { dollars } from '../shared'
 type Props = {
   report: Report
   demo: boolean

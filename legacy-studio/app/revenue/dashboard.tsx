@@ -221,6 +221,8 @@ export default function Dashboard() {
       const m = p.get('mode') === 'sample' ? 'sample' : 'personal'
       choose(m)
       start(p.get('setup') === '1')
+      if (p.get('tab') === 'reports') tab('Reports')
+      if (p.get('tab') === 'royalties') tab('Royalties')
       void load(m, p.get('org') || undefined)
     })
     const restore = (e: PageTransitionEvent) => {

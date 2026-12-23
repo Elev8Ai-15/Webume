@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { check, type Mode, type Studio } from './studio.ts'
-import { canInvoice, day, localAction, plans, stage, type Plan } from './billing.ts'
+import { canInvoice, freshPayment, localAction, plans, stage, type Plan } from './billing.ts'
 import type { Grant, Organization, Member } from './partners.ts'
 
 export const categories = ['Packaging', 'Quality', 'Operations', 'Retail', 'Service'] as const
@@ -187,7 +187,7 @@ export function marketView(
       allowed &&
       latest &&
       stage(latest, o, now) === 'Active' &&
-      (latest.provider !== 'stripe' || (latest.checked ?? 0) > now - day)
+      freshPayment(latest, now)
     ),
   }
 }

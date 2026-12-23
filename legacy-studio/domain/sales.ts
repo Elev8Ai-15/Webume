@@ -1,5 +1,15 @@
 import { z } from 'zod'
-import { day, held, left, localAction, numberOf, plans, stage, type Plan } from './billing.ts'
+import {
+  day,
+  freshPayment,
+  held,
+  left,
+  localAction,
+  numberOf,
+  plans,
+  stage,
+  type Plan,
+} from './billing.ts'
 import { prepare } from './revenue.ts'
 import { change, type Organization } from './partners.ts'
 import { check, type Studio, type Mode } from './studio.ts'
@@ -395,11 +405,7 @@ function record(s: Studio, l: Lead, mode: Mode, now: number, owner = false) {
   const active = b === o.billing!.bills.find((x) => !x.voided)
   const state = stage(b, o, now)
   const access = active && !o.paused && joined
-  const ready =
-    access &&
-    state === 'Active' &&
-    (demo || (b.checked ?? 0) > now - day) &&
-    setup(s, o, now).licensed
+  const ready = access && state === 'Active' && freshPayment(b, now) && setup(s, o, now).licensed
   return {
     ...base,
     order: {

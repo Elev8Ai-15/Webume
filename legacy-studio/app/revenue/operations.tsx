@@ -181,7 +181,7 @@ export function Progress({
       </div>
       <small>
         {r.setup.scope || 'All processes'} · {r.setup.invites} invitations pending ·{' '}
-        {r.setup.reports} current reports · {r.setup.followUps} follow-up requests on file
+        {r.setup.reports} current reports · {r.setup.followUps} reader requests awaiting scheduling
       </small>
       <div className="actions">
         <a href={desk} className="link">

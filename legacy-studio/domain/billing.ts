@@ -101,6 +101,8 @@ export const numberOf = (b: Bill) => 'WU-' + b.id.slice(0, 8).toUpperCase()
 export const left = (o: Organization, b: Bill) =>
   b.uses - o.runs.filter((r) => r.bill === b.id).length
 export const held = (b: Bill) => !!(b.voided || b.refunded || b.disputed || b.failedAt)
+export const freshPayment = (b: Bill, now: number) =>
+  b.provider === 'sample' || (!!b.checked && b.checked <= now && b.checked > now - day)
 export function stage(b: Bill, o: Organization, now: number) {
   if (b.voided) return 'Void'
   if (b.disputed) return 'Disputed'
@@ -130,10 +132,7 @@ export function activeBill(o: Organization, now: number) {
     current && stage(current, o, now) === 'Active',
     'No funded uses remain for this organization. Contact the owner.',
   )
-  check(
-    current.provider !== 'stripe' || (current.checked ?? 0) > now - day,
-    'Ask the owner to refresh Stripe payment status.',
-  )
+  check(freshPayment(current, now), 'Ask the owner to refresh Stripe payment status.')
   return current
 }
 export function permitted(o: Organization, bill?: string) {
@@ -318,7 +317,7 @@ export function report(s: Studio, o: Organization, now: number) {
     renewal: !!o.renewals?.some((p) => p.invoice === b.id),
     checked: b.checked,
     failedAt: b.failedAt,
-    stale: b.provider === 'stripe' && !!b.paid && !held(b) && (b.checked ?? 0) <= now - day,
+    stale: !!b.paid && !held(b) && !freshPayment(b, now),
     subscriptionState: b.subscriptionState,
     canResume: !!(
       b.stop &&
@@ -373,16 +372,19 @@ export function report(s: Studio, o: Organization, now: number) {
   const distributed = account.distributions.reduce((n, d) => n + d.cents, 0)
   const heldAmount = awards.filter((v) => v.status === 'On hold').reduce((n, d) => n + d.cents, 0)
   const pending = bills.filter((v) => v.state === 'Open').reduce((n, b) => n + b.cents, 0)
+  const current = account.bills.find((b) => !b.voided)
   const monthly =
-    bills.find(
-      (b) =>
-        b.plan === 'team' &&
-        b.until &&
-        b.until > now &&
-        !b.stop &&
-        !held(b) &&
-        (!b.subscriptionState || b.subscriptionState === 'active'),
-    )?.cents ?? 0
+    current?.plan === 'team' &&
+    current.paid &&
+    current.paid <= now &&
+    current.until &&
+    current.until > now &&
+    !current.stop &&
+    !held(current) &&
+    freshPayment(current, now) &&
+    (current.provider === 'sample' || current.subscriptionState === 'active')
+      ? current.cents
+      : 0
   const flagged = awards
     .filter((v) => v.status === 'Review recovery')
     .reduce((n, v) => n + v.cents, 0)
@@ -403,14 +405,7 @@ export function report(s: Studio, o: Organization, now: number) {
       eligible: checks(o, now, true).length,
       issues: ledgerIssues(s, o, royalty),
       failed: bills.filter((b) => b.failedAt).length,
-      stale: bills.filter(
-        (b) =>
-          b.provider === 'stripe' &&
-          b.paid &&
-          !b.refunded &&
-          !b.disputed &&
-          (b.checked ?? 0) <= now - day,
-      ).length,
+      stale: bills.filter((b) => b.stale).length,
     },
     metrics: {
       gross,

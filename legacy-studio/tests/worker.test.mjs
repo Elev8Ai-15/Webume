@@ -132,6 +132,37 @@ test('compiled Worker enforces the request boundary and persists a sample throug
   const result16 = await renewal16(mode)
   assert.equal(result16.headers.get('cache-control'), 'private, no-store')
   assert.deepEqual((await result16.json()).teams, [])
+  const exec17 = (body, who = identity, headers = {}) =>
+    mf.dispatchFetch('http://localhost/api/executive', {
+      method: 'POST',
+      headers: {
+        ...who,
+        'Content-Type': 'application/json',
+        'X-Webume-Action': 'executive',
+        ...headers,
+      },
+      body: JSON.stringify(body),
+    })
+  const demo17 = { type: 'walkthrough', confirm: true }
+  assert.equal((await exec17(mode, {})).status, 401)
+  assert.equal(
+    (await exec17(mode, identity, { origin: 'https://foreign.example.org' })).status,
+    403,
+  )
+  assert.equal((await exec17(mode, identity, { 'X-Webume-Action': 'revenue' })).status, 403)
+  for (const fields of [
+    { owner: 'other' },
+    { as: 'owner' },
+    { org: 'other' },
+    { cmd: { ...demo17, confirm: false } },
+    { version: 0, cmd: demo17 },
+  ]) {
+    assert.equal((await exec17({ ...mode, ...fields })).status, 400)
+  }
+  assert.equal((await exec17({ mode: 'sample', version: 23, cmd: demo17 })).status, 409)
+  const summary17 = await exec17(mode)
+  assert.equal(summary17.headers.get('cache-control'), 'private, no-store')
+  assert.deepEqual((await summary17.json()).teams, [])
   const sales13 = async (body, who = identity, headers = {}) =>
     mf.dispatchFetch('http://localhost/api/sales', {
       method: 'POST',
@@ -245,6 +276,25 @@ test('compiled Worker enforces the request boundary and persists a sample throug
   assert.equal((await write('{', good)).status, 400)
   assert.equal((await write(message, good)).status, 200)
   assert.equal((await write(message, good)).status, 409)
+  // Exercise every page through the production router, including cold renders.
+  const pages = readdirSync('app', { recursive: true }).filter(
+    (p) => p === 'page.tsx' || p.endsWith('/page.tsx'),
+  )
+  for (const page of pages) {
+    const path = '/' + page.replace(/\/?page\.tsx$/, '')
+    for (const scope of ['personal', 'sample']) {
+      const result = await mf.dispatchFetch('http://localhost' + path + '?mode=' + scope, {
+        headers: identity,
+      })
+      assert.equal(result.status, 200, path)
+      assert.match(result.headers.get('content-type'), /text\/html/, path)
+      const html = await result.text()
+      assert.match(html, /<main[\s>]/i, path)
+      assert(!html.includes('Fixture author'), path)
+      assert(!html.includes('fixture@example.org'), path)
+    }
+  }
+  console.log('Page routes rendered in both workspaces', pages.length)
   const market = { mode: 'sample', orgId: 'market-sample', as: 'reader' }
   const landing = await mf.dispatchFetch('http://localhost/marketplace?mode=sample', {
     headers: identity,
