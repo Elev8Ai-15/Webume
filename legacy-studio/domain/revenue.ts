@@ -51,9 +51,21 @@ export function prepare(
   check(!orgId, 'Start the practice pilot from the workspace.')
   return practicePilot(s, mode, now)
 }
-export function practicePilot(s: Studio, mode: Mode, now: number, retention = false) {
-  const idForPilot = retention ? 'retention-sample' : 'demo-coast'
-  const company = retention ? 'Bayline Packaging' : 'Coastline Cartons'
+export const renewalSample = { id: 'renewal-sample', name: 'Juniper Cartons' }
+export function practicePilot(
+  s: Studio,
+  mode: Mode,
+  now: number,
+  variant: 'revenue' | 'retention' | 'renewal' = 'revenue',
+) {
+  const retention = variant === 'retention'
+  const renewal = variant === 'renewal'
+  const idForPilot = renewal ? renewalSample.id : retention ? 'retention-sample' : 'demo-coast'
+  const company = renewal
+    ? renewalSample.name
+    : retention
+      ? 'Bayline Packaging'
+      : 'Coastline Cartons'
   check(
     mode === 'sample' &&
       s.organizations.length < 12 &&
@@ -101,9 +113,9 @@ export function practicePilot(s: Studio, mode: Mode, now: number, retention = fa
     {
       type: 'issue',
       id,
-      days: 30,
-      limit: 5,
-      agreement: retention ? 'SAMPLE-BAY' : 'SAMPLE-COAST',
+      days: renewal ? 90 : 30,
+      limit: renewal ? 18 : 5,
+      agreement: renewal ? 'SAMPLE-JUNIPER' : retention ? 'SAMPLE-BAY' : 'SAMPLE-COAST',
       confirm: true,
     },
     actor,
@@ -116,7 +128,7 @@ export function practicePilot(s: Studio, mode: Mode, now: number, retention = fa
       reader,
       {
         type: 'test',
-        ticket: (retention ? 'BP-' : 'CC-') + (601 + i),
+        ticket: (renewal ? 'JC-' : retention ? 'BP-' : 'CC-') + (601 + i),
         model: source.model,
         query: source.symptom + '. ' + source.clue,
         baseline: 'Review the handoff between shifts.',
@@ -181,5 +193,10 @@ export function offlineAction(o: Organization, a: BillingCommand, mode: Mode, no
     }
     return
   }
+  if (a.type === 'collect')
+    check(
+      !o.renewals?.some((p) => p.invoice === a.id),
+      'The assigned customer must complete this renewal.',
+    )
   localAction(o, a, mode, now)
 }

@@ -102,6 +102,36 @@ test('compiled Worker enforces the request boundary and persists a sample throug
   const result15 = await retention15(mode)
   assert.equal(result15.headers.get('cache-control'), 'private, no-store')
   assert.deepEqual((await result15.json()).teams, [])
+  const renewal16 = async (body, who = identity, headers = {}) =>
+    mf.dispatchFetch('http://localhost/api/renewals', {
+      method: 'POST',
+      headers: {
+        ...who,
+        'Content-Type': 'application/json',
+        'X-Webume-Action': 'renewals',
+        ...headers,
+      },
+      body: JSON.stringify(body),
+    })
+  assert.equal((await renewal16(mode, {})).status, 401)
+  assert.equal(
+    (await renewal16(mode, identity, { origin: 'https://other.example.org' })).status,
+    403,
+  )
+  assert.equal((await renewal16(mode, identity, { 'X-Webume-Action': 'retention' })).status, 403)
+  assert.equal((await renewal16({ ...mode, as: 'buyer', org: 'retention-sample' })).status, 400)
+  assert.equal((await renewal16({ ...mode, owner: 'foreign' })).status, 400)
+  assert.equal(
+    (await renewal16({ ...mode, version: 0, cmd: { type: 'demo', confirm: true } })).status,
+    400,
+  )
+  assert.equal(
+    (await renewal16({ mode: 'sample', version: 97, cmd: { type: 'demo', confirm: true } })).status,
+    409,
+  )
+  const result16 = await renewal16(mode)
+  assert.equal(result16.headers.get('cache-control'), 'private, no-store')
+  assert.deepEqual((await result16.json()).teams, [])
   const sales13 = async (body, who = identity, headers = {}) =>
     mf.dispatchFetch('http://localhost/api/sales', {
       method: 'POST',

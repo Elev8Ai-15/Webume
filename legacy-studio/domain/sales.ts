@@ -404,6 +404,7 @@ function record(s: Studio, l: Lead, mode: Mode, now: number, owner = false) {
     ...base,
     order: {
       org: o.id,
+      renewal: !!(joined && o.renewals?.[0]?.reader === member.id),
       number: numberOf(b),
       state,
       until: b.until,

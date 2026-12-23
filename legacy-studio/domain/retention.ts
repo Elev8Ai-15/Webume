@@ -72,7 +72,7 @@ const activeRequests = (o: Organization, now: number) =>
       })
 function createDemo(s: Studio, mode: Mode, now: number) {
   check(mode === 'sample', 'Use Sample to try a renewal review.')
-  const team = practicePilot(s, mode, now - 25 * day, true)
+  const team = practicePilot(s, mode, now - 25 * day, 'retention')
   const reader = team.members.find((m) => m.role === 'reader')!
   const owner = { userId: 'sample-owner', email: 'owner@example.org', fullName: null }
   change(
@@ -186,7 +186,7 @@ const advice = (
   detail: string,
   desk: 'revenue' | 'partners' | 'activate' | 'reports' | 'launch',
 ) => ({ status, title, detail, desk })
-function customer(s: Studio, o: Organization, now: number) {
+export function customer(s: Studio, o: Organization, now: number) {
   const today = dateKey(now)
   const { bills, setup, operations, metrics } = report(s, o, now)
   const latest = o.billing?.bills.find((b) => !b.voided)
@@ -453,6 +453,7 @@ function customer(s: Studio, o: Organization, now: number) {
     open: open.length + incoming.length,
     due,
     nextDue: open[0]?.due,
+    renewal: !!o.renewals?.length,
     guide: !!sale,
   }
 }

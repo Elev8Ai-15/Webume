@@ -223,7 +223,7 @@ export async function stripeAction(
   userId: string,
   now: number,
   request: typeof fetch = fetch,
-  buyerRequest?: string,
+  buyerRequest?: string | { renewal: true },
 ) {
   const enabled = access(env, userId)
   check(enabled.checkout && 'id' in a, 'Stripe test checkout is not connected for this owner.')
@@ -234,9 +234,11 @@ export async function stripeAction(
   check(b && b.provider === 'stripe' && !b.voided, 'Choose a valid Stripe test invoice.')
   const url =
     env.WEBUME_BILLING_ORIGIN +
-    (buyerRequest
-      ? '/plans?request=' + encodeURIComponent(buyerRequest)
-      : '/revenue?mode=personal&org=' + encodeURIComponent(o.id))
+    (typeof buyerRequest === 'object'
+      ? '/renewals?mode=personal&org=' + encodeURIComponent(o.id)
+      : buyerRequest
+        ? '/plans?request=' + encodeURIComponent(buyerRequest)
+        : '/revenue?mode=personal&org=' + encodeURIComponent(o.id))
   const mode = b.plan === 'team' ? 'subscription' : 'payment'
   function verifySession(s: z.infer<typeof sessionSchema>, bill: Bill) {
     check(
@@ -313,6 +315,10 @@ export async function stripeAction(
   }
   if (a.type === 'checkout') {
     check(!o.paused && !b.paid, 'Only an open invoice can go to Checkout.')
+    check(
+      !o.renewals?.some((p) => p.invoice === b.id) || typeof buyerRequest === 'object',
+      'The assigned customer must complete this renewal.',
+    )
     const price = 'line_items[0][price_data]'
     const session = b.session
       ? await api('checkout/sessions/' + safeId(b.session, 'cs_test_'), sessionSchema)

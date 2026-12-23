@@ -323,6 +323,14 @@ export default function Dashboard() {
             <a className="link" href={'/retention?mode=' + mode + (r ? '&org=' + r.id : '')}>
               Customer retention
             </a>
+            {r && (
+              <a
+                className="link"
+                href={'/renewals?mode=' + mode + '&org=' + encodeURIComponent(r.id)}
+              >
+                Renewals
+              </a>
+            )}
             <a className="link" href={desk}>
               <Building2 />
               Organization desk

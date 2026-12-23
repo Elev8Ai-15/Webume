@@ -10,6 +10,10 @@ Use **Customer retention** in the overview, or open the same customer from Sales
 4. Choose **Record outcome**. Record interest and check **Term history**. The customer still has one paid term. Open **Completed follow-ups** to see the decision. Reopening clears that task’s outcome.
 5. Open Revenue to review the simulated invoice. A Pilot ends automatically. A Team renewal setting can be changed separately in Revenue. The retention desk sends no messages, creates no calendar events and never initiates a charge or a subscription change.
 
+## Continue to a proposal
+
+Select **Review next term** on an eligible Pilot to open [Renewals](RENEWALS.md). A follow-up note or expression of interest never authorizes payment. Existing proposals reopen through **Review renewal**. The repeat count updates from the invoice ledger after a verified payment.
+
 ## How to read the desk
 
 - **Due or waiting** counts tasks due by today in UTC, unavailable linked tasks needing review and active requests with no task. A customer can contribute several items. Selecting the tile shows matching customers.

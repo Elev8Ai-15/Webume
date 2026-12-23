@@ -130,6 +130,19 @@ function Workspace({
   return (
     <div className="rt-detail panel">
       <Overview team={team} mode={state.mode} />
+      {(team.renewal ||
+        (team.term?.plan === 'Pilot' &&
+          (team.intent === 'Interested in another term' ||
+            team.ending ||
+            team.action.status === 'Ended' ||
+            team.action.status === 'Renewal'))) && (
+        <div className="actions rt-renew">
+          <a className="btn ghost" href={'/renewals' + base}>
+            {team.renewal ? 'Review renewal' : 'Review next term'}
+          </a>
+          <small>Customer approval is required before checkout.</small>
+        </div>
+      )}
       <div className="p-tabs" role="group" aria-label="Customer sections">
         {tabs.map((x) => (
           <button key={x} aria-pressed={tab === x} onClick={() => select(x)}>

@@ -18,6 +18,13 @@ type Props = {
 }
 export function Offers({ report: r, save, demo }: Props) {
   if (r.paused) return <p className="notice">Resume the organization to offer a package.</p>
+  if (r.renewalPending)
+    return (
+      <p className="notice">
+        A renewal proposal reserves the next term. Review it in Renewals before creating another
+        invoice.
+      </p>
+    )
   if (!r.canInvoice) return null
   return (
     <section className="stack">
@@ -127,7 +134,20 @@ export function Invoices(props: Props) {
               </small>
             )}
             <div className="actions">
-              {open && demo && !r.paused && (
+              {open && b.renewal && (
+                <a
+                  className="btn ghost"
+                  href={
+                    '/renewals?mode=' +
+                    (demo ? 'sample' : 'personal') +
+                    '&org=' +
+                    encodeURIComponent(r.id)
+                  }
+                >
+                  Review customer checkout
+                </a>
+              )}
+              {open && !b.renewal && demo && !r.paused && (
                 <button
                   className="btn"
                   onClick={() => save({ type: 'collect', id: b.id, confirm: true })}
@@ -136,6 +156,7 @@ export function Invoices(props: Props) {
                 </button>
               )}
               {open &&
+                !b.renewal &&
                 !demo &&
                 !r.paused &&
                 (provider.checkout ? (

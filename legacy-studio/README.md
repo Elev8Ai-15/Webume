@@ -1,9 +1,10 @@
 # Webume | Legacy Intelligence
 
-Private pilot studio for preserving the expertise behind a career. Read docs/PLAN.md for the design, docs/OPERATIONS.md for the architecture and integration/webume/README.md for the optional source-side export route. This standalone v15 app has its own dependency lock, build and test commands. Run them inside the legacy-studio directory. The original Webume application remains at the repository root.
+Private pilot studio for preserving the expertise behind a career. Read docs/PLAN.md for the design, docs/OPERATIONS.md for the architecture and integration/webume/README.md for the optional source-side export route. This standalone v16 app has its own dependency lock, build and test commands. Run them inside the legacy-studio directory. The original Webume application remains at the repository root.
 
 ## Try it
 
+- Choose **Sample → Renewals → Start renewal walkthrough**. Offer a second Pilot or a monthly Team plan, switch to the customer and follow approval through payment and access. See [Renewals](docs/RENEWALS.md).
 - Choose **Sample → Customer retention → Start retention sample**. Plan a reader follow-up, review the evidence and check what qualifies as a repeat payment. See [Customer retention](docs/RETENTION.md).
 - Choose **Sample → First match guide → Start retail walkthrough**. License a case, check a closing discrepancy and hand the reader a private report. See the [First match guide](docs/ACTIVATION.md).
 - Choose **Sample → Customer plans**. Submit a fictional request, review it as the owner and simulate the first payment. See [Customer plans and the Sales desk](docs/CUSTOMER-PLANS.md).

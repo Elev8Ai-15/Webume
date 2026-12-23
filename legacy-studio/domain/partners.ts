@@ -1,3 +1,4 @@
+import type { Proposal } from './renewals.ts'
 import type { FollowUp } from './retention.ts'
 import { activation } from './activation.ts'
 import { orgCases, author } from './contributions.ts'
@@ -131,6 +132,7 @@ type Trial = {
   score?: Ticket['score']
 }
 export type Organization = {
+  renewals?: Proposal[]
   followUps?: FollowUp[]
   enrollment?: Enrollment
   scope?: string
@@ -645,6 +647,7 @@ export function project(
       : undefined
   return {
     usage,
+    renewal: !!(o.renewals?.length && (owner || (ready && m?.id === o.renewals[0].reader))),
     guide: activation(s, o, m, now, demo),
     ...pilotView(o, m, now),
     market: marketView(s, o, m, now, inspect),

@@ -408,6 +408,20 @@ export default function Hub() {
                       {v.usage.until && ' · through ' + date(v.usage.until)}
                     </small>
                   )}
+                  {v.renewal && (
+                    <a
+                      className="link"
+                      href={
+                        '/renewals?mode=' +
+                        mode +
+                        '&org=' +
+                        encodeURIComponent(v.id) +
+                        (demo && !owner ? '&as=buyer' : '')
+                      }
+                    >
+                      Review renewal
+                    </a>
+                  )}
                   {owner && (v.id !== 'market-sample' || v.usage || v.market.orders.length > 0) && (
                     <a className="link" href={'/revenue?mode=' + mode + '&org=' + v.id}>
                       Revenue & billing

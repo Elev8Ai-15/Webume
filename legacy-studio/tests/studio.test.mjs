@@ -1238,6 +1238,7 @@ test('Every write path enforces the same transport rules and byte limits without
     'launch',
     'sales',
     'retention',
+    'renewals',
     'call',
   ]) {
     const make = (body, headers = {}) =>
@@ -3031,4 +3032,323 @@ test('Retention limits dates, duplicate actions and input, and preserves a slowe
   assert.equal(view().action.title, 'Finish the comparison')
   delete matched.score
   assert.equal(view().action.title, 'Reconcile billing')
+})
+
+import { renewals } from '../domain/renewals-store.ts'
+import {
+  createRenewalDemo,
+  renewalChange,
+  renewalView,
+  renewalRequest,
+} from '../domain/renewals.ts'
+import { canInvoice } from '../domain/billing.ts'
+const demo16 = { type: 'demo', confirm: true }
+const org16 = 'renewal-sample'
+const offer16 = (plan = 'pilot', reader = 'reader') => ({
+  type: 'propose',
+  plan,
+  reader,
+  confirm: true,
+})
+const respond16 = (type, id) => ({ type, id, confirm: true })
+const practice16 = (plan = 'pilot') => {
+  const s = sample(),
+    o = createRenewalDemo(s, 'sample', now),
+    member = o.members[1]
+  const owner = (cmd, at = now) => renewalChange(s, o, undefined, 'sample', cmd, at)
+  owner(offer16(plan))
+  const reply = (type, at = now) =>
+    renewalChange(s, o, member, 'sample', respond16(type, o.renewals[0].id), at)
+  const view = (at = now) => renewalView(s, o, member, 'sample', at).team.offer
+  return { s, o, member, owner, reply, view }
+}
+test('Renewal proposal D1 persists, rejects role switching outside Sample and serializes duplicate decisions and invoices', async (t) => {
+  const db = await dbTest(t)
+  const mode = 'sample'
+  const request = (who, params) => renewals(db, who, { mode, ...params }, {}, now)
+  const owner = (cmd, version) => request(actor, { cmd, org: org16, version })
+  const buyer = (cmd, version) => request(actor, { cmd, org: org16, as: 'buyer', version })
+  await assert.rejects(request(actor, { mode: 'personal', cmd: demo16, version: 0 }))
+  const demo = await request(actor, { cmd: demo16, version: 0 })
+  assert.equal(demo.team.ownerData.paidTerms, 1)
+  assert.equal(demo.team.ownerData.confirmed, 2)
+  await assert.rejects(request(actor, { cmd: demo16, version: 1 }))
+  await assert.rejects(buyer())
+  await assert.rejects(owner(offer16('team', 'expert'), 1))
+  const saved = await owner(offer16(), 1)
+  const id = saved.team.offer.id
+  assert.equal(saved.team.offer.state, 'Awaiting approval')
+  await assert.rejects(owner(offer16(), 2))
+  await assert.rejects(owner(respond16('accept', id), 2))
+  await assert.rejects(request(other, { org: org16, as: 'buyer' }))
+  assert.equal((await request(actor, { mode: 'personal' })).teams.length, 0)
+  const received = await buyer()
+  assert.equal(received.teams.length, 0)
+  assert(!received.team.ownerData)
+  assert(
+    !/@|JC-60|lot change|SAMPLE-JUNIPER|ch_|subscription|ownerData|note/.test(
+      JSON.stringify(received),
+    ),
+  )
+  await assert.rejects(buyer(respond16('invoice', id), 2))
+  await assert.rejects(buyer(respond16('withdraw', id), 2))
+  for (const [step, version] of [
+    ['accept', 2],
+    ['invoice', 3],
+    ['checkout', 4],
+  ]) {
+    const write = () => buyer(respond16(step, id), version)
+    const attempts = await Promise.allSettled([write(), write()])
+    assert.equal(attempts.filter((x) => x.status === 'fulfilled').length, 1)
+    assert(attempts.some((x) => x.reason instanceof Conflict))
+    const snap = await owner()
+    assert.equal(snap.version, version + 1)
+    assert.equal(snap.team.ownerData.paidTerms, step === 'checkout' ? 2 : 1)
+    assert.equal(snap.team.offer.ready, step === 'checkout')
+    const stored = await load(db, partition('a', mode))
+    const bills = stored.data.organizations[0].billing.bills
+    assert.equal(bills.length, step === 'accept' ? 1 : 2)
+    if (step === 'invoice')
+      await assert.rejects(
+        revenue(
+          db,
+          actor,
+          { mode, version: snap.version, orgId: org16, cmd: commandFor('collect', bills[0].id) },
+          {},
+          now,
+        ),
+      )
+  }
+  assert.equal((await retention(db, actor, { mode }, now)).stats.repeat, 1)
+  assert.equal((await buyer()).team.offer.invoice.remaining, 5)
+  await assert.rejects(buyer(respond16('checkout', id), 5))
+  await assert.rejects(owner(respond16('withdraw', id), 5))
+  const before = await load(db, partition('a', mode))
+  const bill = before.data.organizations[0].billing.bills[0]
+  await partners(db, actor, { mode, as: 'reader', orgId: org16, cmd: testCmd, version: 5 }, now)
+  assert.equal((await buyer()).team.offer.invoice.remaining, 4)
+  await revenue(
+    db,
+    actor,
+    { mode, orgId: org16, cmd: commandFor('refund', bill.id), version: 6 },
+    {},
+    now,
+  )
+  assert.equal((await buyer()).team.offer.state, 'On hold')
+  assert.equal((await retention(db, actor, { mode }, now)).stats.repeat, 0)
+  await assert.rejects(
+    partners(
+      db,
+      actor,
+      { mode, as: 'reader', orgId: org16, cmd: { ...testCmd, ticket: 'RD-2' }, version: 7 },
+      now,
+    ),
+  )
+})
+test('Renewal early approval preserves funded uses, waits for expiry and requires a separate valid case license', () => {
+  const { s, o, change } = run15()
+  const m = o.members[1],
+    end = now + 5 * day
+  const original = o.billing.bills[0]
+  const propose = () => renewalChange(s, o, undefined, 'sample', offer16(), now)
+  const plan = action15('add', {
+    due: '2026-12-20',
+    note: 'Check in today',
+    reason: 'Renewal review',
+  })
+  change(plan)
+  const id = o.followUps[0].id
+  change(action15('close', { id, result: 'No renewal planned', summary: 'Customer declined' }))
+  assert.throws(propose)
+  change(action15('reopen', { id, due: plan.due }))
+  propose()
+  const respond = (type, at) =>
+    renewalChange(s, o, m, 'sample', respond16(type, o.renewals[0].id), at)
+  respond('accept', now)
+  assert(renewalView(s, o, m, 'sample', now).team.offer.waitingForTerm)
+  assert.equal(activeBill(o, end - 1).id, original.id)
+  assert.throws(() => respond('invoice', end - 1))
+  assert.throws(() => respond('invoice', end))
+  assert.equal(o.billing.bills.length, 1)
+  assert(!canInvoice(o, end))
+  assert.throws(() => localAction(o, pilot, 'sample', end))
+  assert.equal(o.grants[0].license.until, end)
+})
+test('Renewal expiry, decline, owner withdrawal and cancellation free the next term without duplicate payment', () => {
+  const { o, owner, reply, view } = practice16()
+  const first = o.renewals[0].id
+  assert(!canInvoice(o, now))
+  assert(view(now + 14 * day - 1).canAccept)
+  assert.equal(view(now + 14 * day).state, 'Expired')
+  assert.throws(() => reply('accept', now + 14 * day))
+  assert(canInvoice(o, now + 14 * day))
+  const fresh = practice16()
+  fresh.reply('decline')
+  assert.equal(fresh.view().state, 'Declined')
+  fresh.owner(offer16())
+  assert.throws(() => fresh.owner(respond16('withdraw', first)))
+  fresh.owner(respond16('withdraw', fresh.o.renewals[0].id))
+  assert.equal(fresh.view().state, 'Withdrawn')
+  fresh.owner(offer16())
+  fresh.reply('accept')
+  fresh.reply('invoice')
+  fresh.reply('decline')
+  assert.equal(fresh.view().state, 'Cancelled')
+  assert(fresh.o.billing.bills[0].voided && !fresh.o.billing.bills[0].paid)
+  assert(canInvoice(fresh.o, now))
+  assert.throws(() => fresh.reply('checkout'))
+  owner(respond16('withdraw', first))
+  assert(canInvoice(o, now))
+})
+test('Renewal Team stop applies only to the linked subscription, preserving this month’s allowance', () => {
+  const { o, reply, view, owner } = practice16('team')
+  reply('accept')
+  reply('invoice')
+  assert.equal(view().cents, 90000)
+  assert.equal(view().uses, 12)
+  assert.throws(() => reply('stop'))
+  reply('checkout')
+  const initial = o.billing.bills[0]
+  assert.equal(view().invoice.remaining, 12)
+  assert.throws(() => owner(offer16()))
+  const firstNumber = view().invoice.number
+  localAction(o, commandFor('renew', initial.id), 'sample', initial.until)
+  assert.notEqual(view(initial.until).invoice.number, firstNumber)
+  assert.equal(o.billing.bills.length, 3)
+  reply('stop', initial.until)
+  assert(!initial.stop && o.billing.bills[0].stop)
+  assert(view(initial.until).ready && view(initial.until).invoice.stop)
+  assert.throws(() => reply('stop', initial.until))
+})
+test('Renewal actions reject forged fields, changed pricing, inactive assignment, lost license, pauses and disputes', () => {
+  for (const bad of [
+    { cents: 1 },
+    { confirm: false },
+    { reader: 'reader', uses: 30 },
+    { type: 'charge' },
+    { plan: 'free' },
+  ])
+    assert.throws(() =>
+      renewalRequest.parse({ mode: 'sample', org: org16, cmd: { ...offer16(), ...bad } }),
+    )
+  const { o, reply, view, member } = practice16()
+  o.paused = true
+  assert.throws(() => reply('accept'))
+  o.paused = false
+  member.removed = now
+  assert.throws(() => reply('accept'))
+  delete member.removed
+  o.billing.bills[0].disputed = true
+  assert.throws(() => reply('accept'))
+  o.billing.bills[0].disputed = false
+  reply('accept')
+  reply('invoice')
+  const b = o.billing.bills[0]
+  b.cents = 2
+  assert.throws(() => reply('checkout'))
+  b.cents = 50000
+  o.grants[0].revoked = now
+  assert.throws(() => reply('checkout'))
+  delete o.grants[0].revoked
+  reply('checkout')
+  const before = structuredClone(o.grants)
+  assert(view().ready)
+  o.grants[0].revoked = now
+  assert(!view().ready && view().paid)
+  assert.deepEqual(o.grants[0].license, before[0].license)
+})
+
+test('Renewal Personal binds checkout to the joined account, verifies test payment and recovers a rejected provider result', async (t) => {
+  const { state, db, orgId, issue, owner, act } = await team(t)
+  const mode = 'personal'
+  await issue(40, 90)
+  const customer = (await state()).data.organizations[0].members.find((m) => m.role === 'reader')
+  const guest = { userId: 'other-reader', email: 'second-reader@example.org' }
+  await owner({ type: 'invite', role: 'reader', email: guest.email })
+  await act(guest, join)
+  const { session, charge, fetchStub, calls } = paymentSetup()
+  const bill = async (cmd, at = now) =>
+    revenue(
+      db,
+      actor,
+      { mode, orgId, cmd, version: (await state()).version },
+      stripeFixture,
+      at,
+      fetchStub,
+    )
+  const original = (await bill(pilot)).reports[0].bills[0].id
+  session.client_reference_id = original
+  await bill(commandFor('checkout', original))
+  Object.assign(session, { status: 'complete', payment_status: 'paid' })
+  await bill({ type: 'sync', id: original })
+  const later = now + 30 * day
+  const send = async (who, cmd, extra = {}, env = stripeFixture) =>
+    renewals(
+      db,
+      who,
+      { mode, org: orgId, cmd, version: (await state()).version, ...extra },
+      env,
+      later,
+      fetchStub,
+    )
+  await assert.rejects(send(actor, offer16('pilot', customer.id)))
+  await bill({ type: 'sync', id: original }, later)
+  const row = await send(actor, offer16('pilot', customer.id))
+  const id = row.team.offer.id
+  const buy = (type) => send(reader, respond16(type, id))
+  await assert.rejects(send(actor, respond16('accept', id)))
+  await assert.rejects(send(reader, undefined, { as: 'buyer' }))
+  for (const who of [
+    guest,
+    other,
+    { ...reader, userId: 'wrong' },
+    { ...reader, email: 'wrong@example.org' },
+  ]) {
+    await assert.rejects(send(who))
+    await assert.rejects(send(who, respond16('accept', id)))
+  }
+  const display = await send(reader)
+  assert.equal(display.team.offer.state, 'Awaiting approval')
+  assert(!JSON.stringify(display).includes(customer.email))
+  assert(!JSON.stringify(display).includes('Closed trial'))
+  await buy('accept')
+  await buy('invoice')
+  const invoice = (await state()).data.organizations[0].billing.bills[0]
+  await assert.rejects(bill(commandFor('checkout', invoice.id), later))
+  await assert.rejects(send(reader, respond16('checkout', id), {}, {}))
+  Object.assign(session, {
+    status: 'open',
+    id: 'cs_test_example',
+    payment_status: 'unpaid',
+    client_reference_id: invoice.id,
+  })
+  charge.id = 'ch_renewal'
+  charge.created = later / 1000
+  const open = await buy('checkout')
+  assert.equal(open.checkout, session.url)
+  assert(!open.team.offer.ready)
+  assert.equal(
+    calls.at(-1).body.get('success_url'),
+    stripeFixture.WEBUME_BILLING_ORIGIN +
+      '/renewals?mode=personal&org=' +
+      orgId +
+      '&return=success',
+  )
+  assert.equal(calls.at(-1).body.get('line_items[0][price_data][unit_amount]'), '50000')
+  await assert.rejects(buy('decline'))
+  await assert.rejects(send(actor, respond16('withdraw', id)))
+  assert.equal((await buy('refresh')).team.offer.state, 'Payment pending')
+  Object.assign(session, { status: 'complete', payment_status: 'paid', amount_total: 1 })
+  const wrong = await buy('refresh')
+  assert.equal(wrong.team.offer.state, 'On hold')
+  assert(!wrong.team.offer.paid && !wrong.team.offer.ready)
+  assert.equal((await send(actor)).team.ownerData.paidTerms, 1)
+  session.amount_total = 50000
+  const paid = await buy('refresh')
+  assert(paid.team.offer.ready)
+  assert.equal((await send(actor)).team.ownerData.paidTerms, 2)
+  await assert.rejects(buy('checkout'))
+  assert.equal((await state()).data.organizations[0].billing.bills.length, 2)
+  await owner({ type: 'remove', id: customer.id })
+  await assert.rejects(send(reader))
 })

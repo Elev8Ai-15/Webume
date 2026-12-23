@@ -22,6 +22,7 @@ import {
   Store,
   ListChecks,
   CalendarClock,
+  Repeat2,
   PanelsTopLeft,
   Users,
 } from 'lucide-react'
@@ -425,6 +426,14 @@ export default function Home() {
                     <small>Track usage, term dates and reader follow-ups.</small>
                   </span>
                   <span>Open retention</span>
+                </a>
+                <a href={'/renewals?mode=' + mode} className="story-banner">
+                  <Repeat2 aria-hidden="true" size={22} />
+                  <span>
+                    <b>Renewals</b>
+                    <small>Propose a new term and track customer approval and payment.</small>
+                  </span>
+                  <span>Open renewals</span>
                 </a>
                 <a href={'/launch?mode=' + mode} className="story-banner">
                   <ListChecks aria-hidden="true" size={22} />

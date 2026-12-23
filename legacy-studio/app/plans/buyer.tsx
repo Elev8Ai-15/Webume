@@ -273,6 +273,20 @@ function Order({ lead, demo, sandbox, send }: Props & { lead: Lead }) {
         )
       ) : (
         <>
+          {o.renewal && (
+            <a
+              className="btn ghost"
+              href={
+                '/renewals?mode=' +
+                (demo ? 'sample' : 'personal') +
+                '&org=' +
+                encodeURIComponent(o.org) +
+                (demo ? '&as=buyer' : '')
+              }
+            >
+              Review renewal
+            </a>
+          )}
           {o.canPay &&
             (demo || sandbox ? (
               <form

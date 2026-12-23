@@ -24,6 +24,10 @@ Approval requires a separate reviewer address and creates two internal invitatio
 
 If Stripe test mode is configured for the owner, an approved and joined buyer can open the assigned test checkout and refresh its status after returning. The server selects the invoice and checks the price and allowance. Returning from checkout does not confirm payment. Renewals can be stopped on an eligible subscription. A removed reader or paused organization cannot initiate these operations. This flow does not support live payments.
 
+## After the first Pilot
+
+An owner can propose another Pilot or Team from [Renewals](RENEWALS.md). The assigned reader can review it from their approved request or the organization desk. The initial request keeps its original invoice for conversion reporting. The second term appears separately in Retention.
+
 ## How to interpret conversion
 
 - **Saved** counts selections. **Requested** counts first submissions, including later withdrawals and declines. Revisions stay on the same record. Attribution uses the original channel and latest selected plan.

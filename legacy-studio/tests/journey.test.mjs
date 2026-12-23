@@ -93,6 +93,7 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   const { createRoot } = await import('react-dom/client')
   const Home = (await import('../app/page.tsx')).default
   const Room = (await import('../app/interview/room.tsx')).default
+  const Renewals = (await import('../app/renewals/desk.tsx')).default
   const Retention = (await import('../app/retention/desk.tsx')).default
   const Activation = (await import('../app/activate/studio.tsx')).default
   const Plans = (await import('../app/plans/desk.tsx')).default
@@ -124,27 +125,29 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
     root = createRoot(one('#root'))
     root.render(
       React.createElement(
-        path.startsWith('/retention')
-          ? Retention
-          : path.startsWith('/activate')
-            ? Activation
-            : path.startsWith('/plans')
-              ? Plans
-              : path.startsWith('/launch')
-                ? Launch
-                : path.startsWith('/access')
-                  ? Access
-                  : path.startsWith('/marketplace')
-                    ? Market
-                    : path.startsWith('/revenue')
-                      ? Dashboard
-                      : path.startsWith('/partners')
-                        ? Hub
-                        : path.startsWith('/interview')
-                          ? Room
-                          : path.startsWith('/stories')
-                            ? Stories
-                            : Home,
+        path.startsWith('/renewals')
+          ? Renewals
+          : path.startsWith('/retention')
+            ? Retention
+            : path.startsWith('/activate')
+              ? Activation
+              : path.startsWith('/plans')
+                ? Plans
+                : path.startsWith('/launch')
+                  ? Launch
+                  : path.startsWith('/access')
+                    ? Access
+                    : path.startsWith('/marketplace')
+                      ? Market
+                      : path.startsWith('/revenue')
+                        ? Dashboard
+                        : path.startsWith('/partners')
+                          ? Hub
+                          : path.startsWith('/interview')
+                            ? Room
+                            : path.startsWith('/stories')
+                              ? Stories
+                              : Home,
       ),
     )
     await settle()
@@ -1353,6 +1356,49 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   await mount('/retention?mode=personal')
   has('Bring your first customer here')
   assert(!text(document.body).includes('PRIVATE CARE'))
+  actor = 'renewals-owner'
+  const renew16 = '/renewals?mode=sample'
+  await mount(renew16)
+  await click('Start renewal walkthrough')
+  has('Juniper Cartons')
+  has('2 of 3')
+  await click('Save proposal')
+  assert(!btn('Review as customer'))
+  await check()
+  await click('Save proposal')
+  has('Awaiting approval')
+  assert(!btn('Approve proposal'))
+  await click('Review as customer')
+  assert(!text(document.body).includes('lee@example.org'))
+  await check()
+  await click('Approve proposal')
+  has('Approved')
+  const buyerPath = w.location.pathname + w.location.search
+  await mount(buyerPath)
+  await click('Create test invoice')
+  has('Invoiced')
+  has('$500')
+  await click('Return to owner')
+  assert(!btn('Simulate renewal payment'))
+  await click('Review as customer')
+  await check()
+  await click('Simulate renewal payment')
+  has('5 of 5 matches left')
+  has('Continue to reader desk')
+  await mount(buyerPath)
+  has('Continue to reader desk')
+  assert(!btn('Simulate renewal payment'))
+  await click('Return to owner')
+  has('2Paid terms')
+  await press(one('.rn-history summary'))
+  has('Pilot · Active')
+  await mount('/retention?mode=sample')
+  await click(/^Repeat customers/)
+  has('Juniper Cartons')
+  has('Review renewal')
+  await mount('/renewals?mode=personal')
+  has('Review your next term')
+  assert(!text(document.body).includes('Juniper'))
   console.log(
     'Total labels',
     buttons.size,

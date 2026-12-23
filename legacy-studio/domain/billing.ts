@@ -141,7 +141,14 @@ export function permitted(o: Organization, bill?: string) {
   const b = o.billing?.bills.find((v) => v.id === bill)
   return !!(b?.paid && !held(b))
 }
+export function pendingRenewal(o: Organization, now: number) {
+  const p = o.renewals?.[0]
+  return !!(p && !p.ended && !p.invoice && p.expires > now)
+}
 export function canInvoice(o: Organization, now: number) {
+  return !pendingRenewal(o, now) && termAvailable(o, now)
+}
+export function termAvailable(o: Organization, now: number) {
   const latest = o.billing?.bills.find((b) => !b.voided)
   if (!latest) return true
   if (!latest.paid || latest.disputed || latest.failedAt) return false
@@ -278,6 +285,10 @@ export function localAction(o: Organization, a: BillingCommand, mode: Mode, now:
         'Renewal is not due.',
       )
       const next = createBill('team', mode, now)
+      if (b.subscription || o.renewals?.some((p) => p.invoice === b.id)) {
+        b.subscription ??= 'sample-' + b.id
+        next.subscription = b.subscription
+      }
       next.paid = now
       next.until = nextMonth(now)
       bills.unshift(next)
@@ -304,6 +315,7 @@ export function report(s: Studio, o: Organization, now: number) {
     refunded: b.refunded,
     stop: b.stop,
     started: !!b.session,
+    renewal: !!o.renewals?.some((p) => p.invoice === b.id),
     checked: b.checked,
     failedAt: b.failedAt,
     stale: b.provider === 'stripe' && !!b.paid && !held(b) && (b.checked ?? 0) <= now - day,
@@ -380,6 +392,7 @@ export function report(s: Studio, o: Organization, now: number) {
     paused: o.paused,
     bills,
     awards,
+    renewalPending: pendingRenewal(o, now),
     canInvoice: canInvoice(o, now),
     setup: setup(s, o, now),
     operations: {
