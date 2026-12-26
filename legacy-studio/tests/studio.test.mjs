@@ -3879,3 +3879,290 @@ test('Personal beta from three sign-ins through qualification, checkout, a match
   await assert.rejects(teamAction(reader, { ...testCmd, ticket: 'RD-2' }), /locked/)
   assert.equal((await state()).data.organizations[0].runs.length, 1)
 })
+
+const setup19 = {
+  ...stripeFixture,
+  WEBUME_RELEASE_OWNER: actor.userId,
+  WEBUME_RELEASE_ORIGIN: 'https://studio.example.org',
+  WEBUME_MAIL_ENABLED: 'enabled',
+  WEBUME_MAIL_FROM: 'team@example.org',
+  WEBUME_MAIL_RECIPIENTS: reader.email,
+  RESEND_API_KEY: 're_fixture',
+  STRIPE_READ_KEY: ['rk', 'live', 'fixture'].join('_'),
+  WEBUME_STRIPE_ACCOUNT: 'acct_fixture',
+  WEBUME_PILOT_PRICE: 'price_One',
+  WEBUME_TEAM_PRICE: 'price_Two',
+}
+const release19 = (member) => ({ type: 'release', member, confirm: true })
+const mail19 = (member) => ({ type: 'sendInvite', member, confirm: true })
+async function rollout19(t, plan = 'pilot') {
+  const db = await dbTest(t),
+    mode = 'personal',
+    space = partition(actor.userId, mode)
+  const current = () => load(db, space)
+  const created = await betaDesk(
+    db,
+    actor,
+    { mode, rollout: true, version: 0, cmd: { ...betaCreate, controlled: true, plan } },
+    setup19,
+    now,
+  )
+  const org = created.team.id
+  const person = created.team.rollout.seats.find((m) => m.role === 'reader').id,
+    expert = created.team.rollout.seats.find((m) => m.role === 'reviewer').id
+  const send = async (
+    who,
+    cmd,
+    at = now,
+    request = () => {
+      throw Error('Unexpected network')
+    },
+    env = setup19,
+  ) => betaDesk(db, who, { mode, org, cmd, version: (await current()).version }, env, at, request)
+  return { db, mode, org, created, person, expert, send, current }
+}
+test('Rollout held seats are absent from both desks and the invite index until released and cannot join after a hold', async (t) => {
+  const { db, mode, org, created, send, person, expert, current } = await rollout19(t)
+  assert(created.team.rollout.seats.every((m) => m.state === 'Held'))
+  const hidden = async () => {
+    assert.equal((await betaDesk(db, reader, { mode })).list.length, 0)
+    assert.equal((await partners(db, reader, { mode })).list.length, 0)
+    await assert.rejects(send(reader, acceptBeta))
+    await assert.rejects(partners(db, reader, { mode, orgId: org }))
+    assert.equal(
+      (
+        await db
+          .prepare('SELECT COUNT(*) AS n FROM invites WHERE recipient=?')
+          .bind(reader.email)
+          .first()
+      ).n,
+      0,
+    )
+  }
+  await hidden()
+  await assert.rejects(send(actor, mail19(person)))
+  await send(actor, release19(person))
+  const visible = await send(reader)
+  assert(visible.team.pending)
+  assert(!visible.team.rollout && !visible.team.customerPayment && !visible.team.owner)
+  assert(!JSON.stringify(visible).includes(other.email))
+  assert(!(await betaDesk(db, reader, { mode, rollout: true })).list.length)
+  await assert.rejects(send(reader, release19(expert)))
+  await assert.rejects(send(other, acceptBeta))
+  const hold = { type: 'hold', member: person, confirm: true }
+  await send(actor, hold)
+  await hidden()
+  await assert.rejects(send(actor, release19(person), now + 7 * day))
+  await send(actor, release19(person))
+  await send(reader, acceptBeta)
+  await assert.rejects(send(actor, hold))
+  await assert.rejects(send({ ...reader, userId: 'new' }, undefined))
+  const later = await partners(
+    db,
+    actor,
+    {
+      mode,
+      orgId: org,
+      version: (await current()).version,
+      cmd: { type: 'invite', email: 'later@example.org', role: 'reader' },
+    },
+    now,
+  )
+  assert(later.view.members.length === 3)
+  assert(
+    !(await betaDesk(db, { userId: 'later', email: 'later@example.org' }, { mode })).list.length,
+  )
+  await send(actor, { type: 'removeSeat', member: person, confirm: true })
+  await hidden()
+})
+test('Rollout concurrent sends reserve one attempt, require the approved recipient, and verify delivery rather than assuming it', async (t) => {
+  const { send, db, org, mode, person, expert, current } = await rollout19(t)
+  const id = crypto.randomUUID(),
+    cmd = mail19(person)
+  await send(actor, release19(person))
+  await send(actor, release19(expert))
+  const calls = []
+  const post = async (url, opt) => {
+    calls.push({ url, opt })
+    return Response.json({ id })
+  }
+  await assert.rejects(send(actor, mail19(expert), now, post))
+  await assert.rejects(send(actor, cmd, now, post, {}))
+  await assert.rejects(send(reader, cmd, now, post))
+  await assert.rejects(send(actor, { ...cmd, to: 'other@example.org' }, now, post))
+  await assert.rejects(send(actor, cmd, now, post, { ...setup19, WEBUME_RELEASE_OWNER: 'another' }))
+  await assert.rejects(send(actor, { type: 'simulateFailure', member: person, confirm: true }))
+  const version = (await current()).version
+  const parallel = await Promise.allSettled(
+    [1, 2].map(() => betaDesk(db, actor, { mode, org, cmd, version }, setup19, now, post)),
+  )
+  assert.equal(parallel.filter((x) => x.status === 'fulfilled').length, 1)
+  assert.equal(calls.length, 1)
+  const { url, opt } = calls[0],
+    body = JSON.parse(opt.body)
+  assert.equal(url, 'https://api.resend.com/emails')
+  assert.equal(opt.method, 'POST')
+  assert.deepEqual(body.to, [reader.email])
+  assert(body.text.includes('/welcome?org=' + org))
+  assert(
+    !body.text.includes(other.email) &&
+      !body.text.includes('Atlas') &&
+      !body.text.includes(betaCreate.name),
+  )
+  const snapshot = await send(actor)
+  assert.equal(snapshot.team.rollout.seats[0].delivery, 'Accepted')
+  assert(!JSON.stringify(snapshot).includes(id))
+  assert(!JSON.stringify(snapshot).includes(setup19.RESEND_API_KEY))
+  await assert.rejects(send(actor, cmd, now + 90000, post))
+  assert.equal(calls.length, 1)
+  const monitor = { type: 'checkDelivery', member: person }
+  const status = async (to, last_event) =>
+    (
+      await send(actor, monitor, now + 1000, async (u, p) => {
+        assert.equal(u, url + '/' + id)
+        assert.equal(p.method, 'GET')
+        return Response.json({ id, to: [to], last_event })
+      })
+    ).team.rollout.seats[0]
+  assert((await status(other.email, 'delivered')).failedCheck)
+  assert.equal((await status(reader.email, 'delivered')).delivery, 'Delivered')
+  assert((await status(reader.email, 'bounced')).attention)
+  await assert.rejects(send(reader, monitor, now, post))
+})
+test('Rollout timeout recovery reuses the exact request and key and refuses a changed sender or late retry', async (t) => {
+  const { send, person } = await rollout19(t)
+  await send(actor, release19(person))
+  const calls = []
+  const drop = async (u, p) => {
+    calls.push(p)
+    throw Error('timeout')
+  }
+  const cmd = mail19(person)
+  const first = await send(actor, cmd, now, drop)
+  assert.equal(first.team.rollout.seats[0].delivery, 'Unconfirmed')
+  await assert.rejects(send(actor, cmd, now + 30000, drop))
+  await assert.rejects(
+    send(actor, cmd, now + 65000, drop, { ...setup19, WEBUME_MAIL_FROM: 'new@example.org' }),
+  )
+  await assert.rejects(send(actor, cmd, now + 23 * 3600000, drop))
+  await send(actor, cmd, now + 60000, drop)
+  await send(actor, cmd, now + 120000, drop)
+  await assert.rejects(send(actor, cmd, now + 180000, drop))
+  assert.equal(calls.length, 3)
+  assert(calls[0].headers['Idempotency-Key'].endsWith(person))
+  assert(
+    calls.every(
+      (p) =>
+        p.headers['Idempotency-Key'] === calls[0].headers['Idempotency-Key'] &&
+        p.body === calls[0].body,
+    ),
+  )
+})
+test('Rollout catalog verification only reads the configured live account and exact two prices, never granting access', async (t) => {
+  const { send, person, current } = await rollout19(t)
+  const cmd = { type: 'checkPrices' }
+  const paths = []
+  const data = {
+    account: {
+      object: 'account',
+      id: 'acct_fixture',
+      details_submitted: true,
+      charges_enabled: true,
+      payouts_enabled: true,
+    },
+    price_One: {
+      object: 'price',
+      id: 'price_One',
+      active: true,
+      livemode: true,
+      currency: 'usd',
+      billing_scheme: 'per_unit',
+      unit_amount: 50000,
+      type: 'one_time',
+      recurring: null,
+    },
+    price_Two: {
+      object: 'price',
+      id: 'price_Two',
+      active: true,
+      livemode: true,
+      currency: 'usd',
+      billing_scheme: 'per_unit',
+      unit_amount: 90000,
+      type: 'recurring',
+      recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' },
+    },
+  }
+  const probe = async (u, p) => {
+    paths.push(u)
+    assert.equal(p.method, 'GET')
+    assert(!p.body)
+    assert.equal(p.headers.Authorization, 'Bearer ' + setup19.STRIPE_READ_KEY)
+    return Response.json(data[u.split('/').at(-1)])
+  }
+  await send(actor, release19(person))
+  await assert.rejects(send(reader, cmd, now, probe))
+  await assert.rejects(
+    send(actor, cmd, now, probe, {
+      ...setup19,
+      STRIPE_READ_KEY: stripeFixture.STRIPE_TEST_SECRET_KEY,
+    }),
+  )
+  const ok = await send(actor, cmd, now, probe)
+  assert.deepEqual(
+    paths.map((u) => u.replace('https://api.stripe.com/v1/', '')),
+    ['account', 'prices/price_One', 'prices/price_Two'],
+  )
+  const r = ok.team.rollout
+  assert(r.account && r.pilot && r.team && !ok.team.allowed)
+  assert(!JSON.stringify(ok).includes(setup19.WEBUME_STRIPE_ACCOUNT))
+  assert(!JSON.stringify(ok).includes(setup19.STRIPE_READ_KEY))
+  assert((await send(actor, undefined, now + day)).team.rollout.stale)
+  assert(
+    (await send(actor, undefined, now, probe, { ...setup19, WEBUME_PILOT_PRICE: 'price_New' })).team
+      .rollout.stale,
+  )
+  await assert.rejects(send(actor, cmd, now + 1000, probe))
+  data.price_Two.recurring.interval = 'year'
+  data.price_One.livemode = false
+  data.account.id = 'acct_other'
+  const bad = (await send(actor, cmd, now + 60000, probe)).team.rollout
+  assert.equal(bad.account, false)
+  assert.equal(bad.pilot, false)
+  assert.equal(bad.team, false)
+  assert(!(await current()).data.organizations[0].billing.bills[0].paid)
+})
+test('Rollout reader checkout is scoped to the assigned joined buyer. Redirects cannot mark an invoice paid', async (t) => {
+  const { send, org, current, person, expert } = await rollout19(t)
+  const { fetchStub, session, calls } = paymentSetup()
+  session.client_reference_id = (await current()).data.organizations[0].rollout.invoice
+  const cmd = { type: 'checkoutBeta', confirm: true }
+  const sync = { type: 'syncBeta' }
+  const pay = (who, action = cmd) => send(who, action, now, fetchStub)
+  await send(actor, release19(person))
+  await send(actor, release19(expert))
+  await assert.rejects(pay(reader))
+  await send(reader, acceptBeta)
+  await send(other, acceptBeta)
+  await assert.rejects(pay(other))
+  await assert.rejects(pay(actor))
+  await assert.rejects(pay(reader, sync))
+  assert.equal(calls.length, 0)
+  const next = await pay(reader)
+  assert.equal(next.checkout, session.url)
+  assert.equal(
+    calls[0].body.get('success_url'),
+    stripeFixture.WEBUME_BILLING_ORIGIN + '/beta?mode=personal&org=' + org + '&return=success',
+  )
+  assert(next.team.customerPayment.started && !next.team.allowed)
+  assert(!(await send(other)).team.customerPayment)
+  assert.equal((await pay(reader, sync)).team.package.status, 'Open')
+  session.status = 'complete'
+  session.payment_status = 'paid'
+  const result = await pay(reader, sync)
+  assert.equal(result.team.package.status, 'Funded')
+  assert(!result.team.allowed)
+  assert(!JSON.stringify(result).includes(session.id))
+  await assert.rejects(pay(reader))
+  await assert.rejects(pay(reader, sync))
+})

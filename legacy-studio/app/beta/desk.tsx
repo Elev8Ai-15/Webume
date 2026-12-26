@@ -7,9 +7,10 @@ import type { BetaInput, BetaAction } from '@/domain/beta'
 import type { BetaSnapshot } from '@/domain/beta-store'
 import { dollars } from '../shared'
 import { Workspace } from './workspace'
+import { Rollout } from './rollout'
 type Path = Pick<BetaInput, 'mode' | 'org' | 'as'>
-const href = ({ mode, org, as }: Path) =>
-  '/beta?mode=' +
+const href = ({ mode, org, as }: Path, rollout = false) =>
+  (rollout ? '/rollout?mode=' : '/beta?mode=') +
   mode +
   (org ? '&org=' + encodeURIComponent(org) : '') +
   (as ? '&as=' + encodeURIComponent(as) : '')
@@ -22,13 +23,24 @@ const notices: Record<BetaAction['type'], string> = {
   prepareBetaLicense: 'Sample review completed. The case license is active.',
   fundBeta: 'Sample payment recorded. No funds moved.',
   setBeta: 'Access setting saved.',
+  release: 'Invitation released in Webume. No email was sent.',
+  hold: 'This invitation is on hold. The team link no longer opens it.',
+  sendInvite: 'Delivery attempt recorded. See the seat for the latest status.',
+  simulateFailure: 'Delivery unconfirmed. Try the recovery action on this seat.',
+  checkDelivery: 'Delivery check complete. See the seat for the result.',
+  checkPrices: 'Payment checks complete. Review the account and both prices.',
+  assignPayer: 'Test checkout assigned to this reader.',
+  checkoutBeta: 'Test checkout prepared. Continue below.',
+  syncBeta: 'Payment checked. See Test billing for the current status.',
 }
 function Setup({
+  rollout,
   mode,
   save,
   cancel,
 }: {
   mode: Mode
+  rollout: boolean
   save: (a: BetaAction) => void
   cancel?: () => void
 }) {
@@ -38,11 +50,21 @@ function Setup({
     <div className="bt-columns">
       <section className="bt-card">
         <div className="bt-kicker">{sample ? 'Sample team' : 'Invitation only'}</div>
-        <h2>{sample ? 'Magnolia Packaging' : 'Prepare a private team'}</h2>
-        <p>
+        <h2>
           {sample
-            ? 'Walk through two invitations, a case review and a test payment for an Atlas 40 packaging team.'
-            : 'Choose one reader and one independent reviewer. Each needs a separate account and access to this site.'}
+            ? rollout
+              ? 'Meridian Packaging'
+              : 'Magnolia Packaging'
+            : 'Prepare a private team'}
+        </h2>
+        <p>
+          {rollout
+            ? sample
+              ? 'Practice releasing two held invitations. Simulate delivery, recover a failed message and verify both plan prices.'
+              : 'Save a reader and reviewer on hold. You’ll release each invitation individually before the person can join.'
+            : sample
+              ? 'Walk through two invitations, a case review and a test payment for an Atlas 40 packaging team.'
+              : 'Choose one reader and one independent reviewer. Each needs a separate account and access to this site.'}
         </p>
         <form
           className="bt-form"
@@ -138,7 +160,13 @@ function Setup({
           </small>
           <div className="actions">
             <button type="submit" className="btn">
-              {sample ? 'Start beta walkthrough' : 'Save beta team'}
+              {rollout
+                ? sample
+                  ? 'Start rollout rehearsal'
+                  : 'Save held invitations'
+                : sample
+                  ? 'Start beta walkthrough'
+                  : 'Save beta team'}
             </button>
             {cancel && (
               <button type="button" className="link" onClick={cancel}>
@@ -150,24 +178,43 @@ function Setup({
       </section>
       <aside className="bt-card bt-intro">
         <LockKeyhole size={28} />
-        <h2>Before the first match</h2>
-        {[
-          {
-            icon: Users,
-            label: 'Confirm both seats',
-            hint: 'The reader and reviewer each accept their own invitation.',
-          },
-          {
-            icon: FileCheck2,
-            label: 'Verify the case',
-            hint: 'Check reviewer qualifications and license an approved case for the agreed scope.',
-          },
-          {
-            icon: CreditCard,
-            label: 'Confirm the test payment',
-            hint: 'Only a current funded term with uses left can support a match.',
-          },
-        ].map(({ icon: Icon, label, hint }) => (
+        <h2>{rollout ? 'A controlled introduction' : 'Before the first match'}</h2>
+        {(rollout
+          ? [
+              {
+                icon: LockKeyhole,
+                label: 'Release one seat at a time',
+                hint: 'Only the named account can see a released invitation. Site permission stays separate.',
+              },
+              {
+                icon: Users,
+                label: 'Follow each invitation',
+                hint: 'Check email delivery and confirm who has joined. You can hold an outstanding invitation again.',
+              },
+              {
+                icon: CreditCard,
+                label: 'Check payment settings',
+                hint: 'Review the merchant account and plan prices independently of test checkout.',
+              },
+            ]
+          : [
+              {
+                icon: Users,
+                label: 'Confirm both seats',
+                hint: 'The reader and reviewer each accept their own invitation.',
+              },
+              {
+                icon: FileCheck2,
+                label: 'Verify the case',
+                hint: 'Check reviewer qualifications and license an approved case for the agreed scope.',
+              },
+              {
+                icon: CreditCard,
+                label: 'Confirm the test payment',
+                hint: 'Only a current funded term with uses left can support a match.',
+              },
+            ]
+        ).map(({ icon: Icon, label, hint }) => (
           <div className="bt-item" key={label}>
             <Icon aria-hidden size={20} />
             <div>
@@ -176,12 +223,16 @@ function Setup({
             </div>
           </div>
         ))}
-        <p>Once the checks pass, the owner decides when to open matching.</p>
+        <p>
+          {rollout
+            ? 'Continue in Private beta for case review and matching.'
+            : 'Once the checks pass, the owner decides when to open matching.'}
+        </p>
       </aside>
     </div>
   )
 }
-export default function BetaDesk() {
+export default function BetaDesk({ rollout = false }: { rollout?: boolean } = {}) {
   const [path, route] = useState<Path>({ mode: 'personal' })
   const [snap, set] = useState<BetaSnapshot>()
   const [busy, wait] = useState(true)
@@ -189,44 +240,53 @@ export default function BetaDesk() {
   const [message, say] = useState('')
   const [adding, add] = useState(false)
   const lock = useRef(false)
-  const load = useCallback(async (input: BetaInput) => {
-    if (lock.current) return
-    lock.current = true
-    wait(true)
-    say('')
-    warn('')
-    const { mode, cmd, as, org } = input
-    route({ mode, org, as })
-    try {
-      let res = await fetch('/api/beta', {
-        method: 'POST',
-        cache: 'no-store',
-        headers: { 'Content-Type': 'application/json', 'X-Webume-Action': 'beta' },
-        body: JSON.stringify(input),
-      })
-      if (res.status === 401 && mode === 'sample' && process.env.NODE_ENV === 'development')
-        res = (await import('./preview')).preview(input)
-      const result = (await res.json()) as BetaSnapshot & { message?: string }
-      if (!res.ok || result.mode !== mode) {
-        if (!cmd || res.status !== 400 || !['createBeta', 'sampleBeta'].includes(cmd.type))
-          set(undefined)
-        warn(result.message ?? 'Reload to check this team.')
-        return
+  const load = useCallback(
+    async (input: BetaInput) => {
+      if (lock.current) return
+      lock.current = true
+      wait(true)
+      say('')
+      warn('')
+      if (rollout) input = { ...input, rollout: true }
+      const { mode, cmd, as, org } = input
+      route({ mode, org, as })
+      try {
+        let res = await fetch('/api/beta', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', 'X-Webume-Action': 'beta' },
+          body: JSON.stringify(input),
+        })
+        if (res.status === 401 && mode === 'sample' && process.env.NODE_ENV === 'development')
+          res = (await import('./preview')).preview(input)
+        const result = (await res.json()) as BetaSnapshot & { message?: string }
+        if (!res.ok || result.mode !== mode) {
+          if (!cmd || res.status !== 400 || !['createBeta', 'sampleBeta'].includes(cmd.type))
+            set(undefined)
+          warn(result.message ?? 'Reload to check this team.')
+          return
+        }
+        const current = { mode, org: result.team?.id, as }
+        route(current)
+        set(result)
+        add(false)
+        history.replaceState(null, '', href(current, rollout))
+        if (cmd)
+          say(
+            rollout && (cmd.type === 'createBeta' || cmd.type === 'sampleBeta')
+              ? 'Two invitations saved on hold. No email was sent.'
+              : notices[cmd.type],
+          )
+      } catch {
+        set(undefined)
+        warn('Unable to verify this team. Reload before continuing.')
+      } finally {
+        wait(false)
+        lock.current = false
       }
-      const current = { mode, org: result.team?.id, as }
-      route(current)
-      set(result)
-      add(false)
-      history.replaceState(null, '', href(current))
-      if (cmd) say(notices[cmd.type])
-    } catch {
-      set(undefined)
-      warn('Unable to verify this team. Reload before continuing.')
-    } finally {
-      wait(false)
-      lock.current = false
-    }
-  }, [])
+    },
+    [rollout],
+  )
   useEffect(() => {
     let stopped = false
     const q = new URLSearchParams(location.search)
@@ -254,7 +314,7 @@ export default function BetaDesk() {
     const creating = cmd.type === 'createBeta' || cmd.type === 'sampleBeta'
     void load(
       creating
-        ? { mode, version: snap?.homeVersion, cmd }
+        ? { mode, version: snap?.homeVersion, cmd: rollout ? { ...cmd, controlled: true } : cmd }
         : { ...path, cmd, version: snap?.version },
     )
   }
@@ -268,12 +328,12 @@ export default function BetaDesk() {
             Webume
           </a>
           <div className="actions">
-            <a className="btn ghost" href={href({ mode: sample ? 'personal' : 'sample' })}>
+            <a className="btn ghost" href={href({ mode: sample ? 'personal' : 'sample' }, rollout)}>
               {sample ? 'Personal' : 'Try sample'}
             </a>
             <button
               className="link"
-              aria-label="Refresh beta"
+              aria-label={rollout ? 'Refresh rollout' : 'Refresh beta'}
               disabled={busy}
               onClick={() => void load(path)}
             >
@@ -289,7 +349,15 @@ export default function BetaDesk() {
               {sample ? 'Fictional team' : 'Named accounts'} · Test payments only
             </div>
             <h1>
-              Private <em>beta</em>
+              {rollout ? (
+                <>
+                  Customer <em>rollout</em>
+                </>
+              ) : (
+                <>
+                  Private <em>beta</em>
+                </>
+              )}
             </h1>
           </div>
           <div className="actions">
@@ -322,17 +390,23 @@ export default function BetaDesk() {
           </div>
         </div>
         <small className="bt-scope">
-          The hosted pilot is owner-only. In-app invitations do not grant access to the site. Live
-          charges and external messages are off.
+          {sample
+            ? 'Fictional data only. No email is sent and no money moves.'
+            : 'Site permission is separate from an invitation. This private pilot has no live checkout. Email requires owner configuration and confirmation.'}
         </small>
         {error && (
           <div className="error" role="alert">
             {error}
             <div className="actions">
               <button className="link" onClick={() => void load(path)}>
-                Reload beta
+                {rollout ? 'Reload rollout' : 'Reload beta'}
               </button>
-              <a className="link" href={href({ mode })}>
+              {!sample && path.org && !rollout && (
+                <a className="link" href={'/welcome?org=' + encodeURIComponent(path.org)}>
+                  Check sign-in
+                </a>
+              )}
+              <a className="link" href={href({ mode }, rollout)}>
                 All beta teams
               </a>
             </div>
@@ -345,6 +419,7 @@ export default function BetaDesk() {
           <fieldset disabled={busy}>
             {!team || adding ? (
               <Setup
+                rollout={rollout}
                 mode={mode}
                 save={save}
                 cancel={
@@ -356,6 +431,8 @@ export default function BetaDesk() {
                     : undefined
                 }
               />
+            ) : rollout ? (
+              <Rollout key={team.id + '-' + snap.version} team={team} state={snap} save={save} />
             ) : (
               <Workspace
                 key={team.id + '-' + team.role + '-' + snap.version}
@@ -369,6 +446,19 @@ export default function BetaDesk() {
           </fieldset>
         )}
         <div className="bt-bottom actions">
+          {(!team || team.owner) && (
+            <a
+              className="link"
+              href={
+                (rollout ? '/beta' : '/rollout') +
+                '?mode=' +
+                mode +
+                (team?.controlled ? '&org=' + team.id : '')
+              }
+            >
+              {rollout ? 'Private beta' : 'Customer rollout'}
+            </a>
+          )}
           <a className="link" href={'/?mode=' + mode}>
             Studio overview
           </a>

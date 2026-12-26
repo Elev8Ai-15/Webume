@@ -165,6 +165,28 @@ test('compiled Worker enforces the request boundary and persists a sample throug
     ).status,
     409,
   )
+  const org19 = crypto.randomUUID()
+  const welcome = async (suffix, headers) => {
+    const r = await mf.dispatchFetch('http://localhost/welcome?org=' + suffix, { headers })
+    assert.equal(r.status, 200)
+    return r.text()
+  }
+  const visitor = await welcome(org19, {})
+  assert(visitor.includes('Sign in with ChatGPT'))
+  assert(visitor.includes(encodeURIComponent('/welcome?org=' + org19)))
+  const member19 = await welcome(org19, identity)
+  assert(member19.includes('Review my invitation'))
+  assert(member19.includes('/signout-with-chatgpt'))
+  assert(!member19.includes('fixture@example.org'))
+  assert(!(await welcome('%2F%2Foutside.example.org', {})).includes('return_to=%2F%2Foutside'))
+  for (const cmd of [
+    { type: 'sendInvite', member: org19, confirm: true, to: 'a@example.org' },
+    { type: 'checkPrices', key: 'fixture' },
+    { type: 'checkoutBeta', confirm: true, cents: 10 },
+    { type: 'release', member: org19, confirm: false },
+  ]) {
+    assert.equal((await beta18({ ...mode, cmd, org: org19, version: 0 })).status, 400)
+  }
   const result18 = await beta18(mode)
   assert.equal(result18.headers.get('cache-control'), 'private, no-store')
   assert.deepEqual((await result18.json()).list, [])

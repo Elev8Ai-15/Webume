@@ -5,11 +5,19 @@ import {
   ownTeams,
   creating,
   offline,
+  seat,
   unavailable,
   type Entry,
   type BetaTeam,
 } from './beta.ts'
-import { access, type TestSettings } from './stripe-test.ts'
+import { access } from './stripe-test.ts'
+import {
+  serviceState,
+  emailAction,
+  customerCheckout,
+  checkCatalog,
+  type RolloutSettings,
+} from './rollout-services.ts'
 import { check, type Mode } from './studio.ts'
 
 export type BetaSnapshot = {
@@ -19,6 +27,7 @@ export type BetaSnapshot = {
   homeVersion: number
   list: Entry[]
   team?: BetaTeam
+  checkout?: string
 }
 
 // Only discover seats granted to the signed-in account. Recheck the live team after lookup.
@@ -26,8 +35,9 @@ export async function betaDesk(
   db: D1Database,
   actor: Actor,
   raw: unknown,
-  env: TestSettings = {},
+  env: RolloutSettings = {},
   now = Date.now(),
+  request: typeof fetch = fetch,
 ): Promise<BetaSnapshot> {
   const input = betaRequest.parse(raw)
   const { cmd, mode, org, as, version } = input
@@ -36,9 +46,10 @@ export async function betaDesk(
   check(!cmd || (creating(cmd) ? !org && !as : !!org), unavailable)
   const home = partition(actor.userId, mode)
   const local = await load(db, home)
-  const list = ownTeams(local.data)
+  const list = ownTeams(local.data, input.rollout)
+  check(!input.rollout || !as, unavailable)
   const spaces = new Map<string, string>()
-  if (!demo) {
+  if (!demo && !input.rollout) {
     const result = await db
       .prepare(
         `SELECT i.space,r.id,json_extract(r.data,'$.name') AS name,
@@ -47,6 +58,7 @@ export async function betaDesk(
  JOIN json_each(r.data,'$.members') m ON i.token='org-'||json_extract(m.value,'$.id')
  WHERE i.target LIKE 'org:%' AND i.recipient=? AND i.expires>? AND i.space<>?
  AND json_extract(i.space,'$[1]')='personal' AND json_extract(r.data,'$.beta') IS NOT NULL
+ AND (json_extract(r.data,'$.rollout') IS NULL OR json_extract(m.value,'$.releasedAt') IS NOT NULL)
  AND json_extract(m.value,'$.email')=i.recipient AND json_extract(m.value,'$.removed') IS NULL
  AND coalesce(json_extract(m.value,'$.reservedFor'),?)=?
  AND ((json_extract(m.value,'$.joined') IS NULL AND json_extract(m.value,'$.expires')>?)
@@ -76,10 +88,52 @@ export async function betaDesk(
   if (!target && !cmd) return result
   const provider = access(env, actor.userId)
   const data = structuredClone(current.data)
+  const [owner] = JSON.parse(space) as [string, Mode]
+  const services = serviceState(env, owner)
+  const team = data.organizations.find((o) => o.id === target && o.beta && o.rollout)
+  let handled = false
+  let before = current.data
+  if (
+    cmd &&
+    !demo &&
+    ['sendInvite', 'checkDelivery', 'checkPrices', 'checkoutBeta', 'syncBeta'].includes(cmd.type)
+  ) {
+    check(
+      team && !team.paused && JSON.stringify(data).length < 595000 && team.log.length < 798,
+      'Choose a current controlled team with room for activity.',
+    )
+    if (cmd.type === 'checkoutBeta' || cmd.type === 'syncBeta') {
+      check(remote && !as && services.sandbox, unavailable)
+      result.checkout = await customerCheckout(
+        team,
+        seat(team, actor, now),
+        cmd.type,
+        env,
+        owner,
+        now,
+        request,
+      )
+    } else {
+      check(!remote && !as, unavailable)
+      if (cmd.type === 'checkPrices') await checkCatalog(team, services, env, now, request)
+      else if (cmd.type === 'sendInvite' || cmd.type === 'checkDelivery')
+        await emailAction(team, cmd, services, env, now, request, async () => {
+          await commit(db, space, result.version, before, data, {
+            type: 'partners',
+            action: 'rollout.reserve',
+            org: team,
+          })
+          before = structuredClone(data)
+          result.version++
+          result.homeVersion++
+        })
+    }
+    handled = true
+  }
   const row = betaSession(
     data,
     actor,
-    { ...input, org: target },
+    { ...input, org: target, cmd: handled ? undefined : cmd },
     now,
     remote,
     demo || remote
@@ -89,11 +143,13 @@ export async function betaDesk(
           scheduled: provider.checkout && env.WEBUME_TEST_RECONCILE === 'enabled',
           destination: provider.connect,
         },
+    services,
   )
   if (cmd) {
-    await commit(db, space, current.version, current.data, data, {
+    check(!input.rollout || row.org.rollout, unavailable)
+    await commit(db, space, result.version, before, data, {
       type: 'partners',
-      action: row.action,
+      action: handled ? 'rollout.' + cmd.type : row.action,
       org: row.org,
     })
     result.version++

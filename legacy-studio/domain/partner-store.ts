@@ -76,6 +76,7 @@ export async function partners(db: D1Database, actor: Actor, input: unknown, now
       m = o.members.find(
         (v) =>
           !v.removed &&
+          (!o?.rollout || v.releasedAt) &&
           (as ? v.id === as : v.email === email) &&
           (!v.reservedFor || v.reservedFor === actor.userId) &&
           (v.joined ? as || v.account === actor.userId : v.expires > now),

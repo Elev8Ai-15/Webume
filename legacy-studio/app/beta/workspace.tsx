@@ -47,7 +47,8 @@ function Seats({ team: t, state, changeRole, save }: Props) {
   const [copy, set] = useState('Copy team link')
   if (!t.owner) return null
   const demo = state.mode === 'sample'
-  const link = '/beta?mode=personal&org=' + encodeURIComponent(t.id)
+  const link =
+    (t.controlled ? '/welcome?org=' : '/beta?mode=personal&org=') + encodeURIComponent(t.id)
   return (
     <section className="bt-card">
       <div className="line">
@@ -61,7 +62,7 @@ function Seats({ team: t, state, changeRole, save }: Props) {
           <div className="bt-person" key={m.id}>
             <div>
               <b>{m.role === 'reader' ? 'Reader' : 'Reviewer'}</b> ·{' '}
-              {m.joined ? 'Joined' : expired ? 'Expired' : 'Invited'}
+              {m.joined ? 'Joined' : expired ? 'Expired' : m.held ? 'Held' : 'Invited'}
               <small>{m.email}</small>
               <small>
                 {m.joined
@@ -71,7 +72,7 @@ function Seats({ team: t, state, changeRole, save }: Props) {
               </small>
             </div>
             <div className="actions">
-              {demo && !expired && (
+              {demo && !expired && !m.held && (
                 <button className="link" onClick={() => changeRole(m.id)}>
                   View as {m.role}
                 </button>
@@ -125,6 +126,7 @@ function OwnerSteps({ team: t, state, save, changeRole }: Props) {
     own.members.find(
       (m) =>
         !m.joined &&
+        !m.held &&
         m.expires > state.at &&
         !own.members.some((x) => x.joined && x.role === m.role),
     )
@@ -154,6 +156,17 @@ function OwnerSteps({ team: t, state, save, changeRole }: Props) {
         {t.paused ? (
           <a className="link" href={'/partners' + base}>
             Restore team access in Organizations
+          </a>
+        ) : t.controlled &&
+          !invite &&
+          own.members.some(
+            (m) =>
+              m.held &&
+              m.expires > state.at &&
+              !own.members.some((x) => x.joined && x.role === m.role),
+          ) ? (
+          <a className="btn" href={'/rollout' + base}>
+            Release held invitations
           </a>
         ) : invite ? (
           <button className="btn" onClick={() => changeRole(invite.id)}>
@@ -222,7 +235,7 @@ function OwnerSteps({ team: t, state, save, changeRole }: Props) {
     </section>
   )
 }
-function Funding({ team: t, state }: Props) {
+function Funding({ team: t, state, save }: Props) {
   const b = t.package,
     provider = t.owner?.provider
   const base = '?mode=' + state.mode + '&org=' + t.id
@@ -246,6 +259,31 @@ function Funding({ team: t, state }: Props) {
         </>
       ) : (
         <p>No current invoice.</p>
+      )}
+      {t.customerPayment && (t.customerPayment.open || b?.status === 'Check failed') && (
+        <div className="bt-next">
+          {t.customerPayment.open && !state.checkout && (
+            <button className="btn" onClick={() => save({ type: 'checkoutBeta', confirm: true })}>
+              {t.customerPayment.started ? 'Reopen test checkout' : 'Prepare test checkout'}
+            </button>
+          )}
+          {state.checkout && (
+            <a href={state.checkout} className="btn" rel="noreferrer">
+              Continue to Stripe test checkout
+            </a>
+          )}
+          {t.customerPayment.started &&
+            (t.customerPayment.open || b?.status === 'Check failed') && (
+              <>
+                <small>
+                  After checkout, verify the payment here. Only a confirmed test payment counts.
+                </small>
+                <button className="link" onClick={() => save({ type: 'syncBeta' })}>
+                  Verify test payment
+                </button>
+              </>
+            )}
+        </div>
       )}
       {t.owner?.licenseEnd && <small>Case coverage through {date(t.owner.licenseEnd)} UTC</small>}
       {provider && state.mode === 'personal' && (
@@ -354,6 +392,11 @@ export function Workspace(props: Props) {
             {t.role} · {t.scope}
           </div>
           <h2>{t.name}</h2>
+          {t.controlled && t.owner && (
+            <a className="link" href={'/rollout?mode=' + state.mode + '&org=' + t.id}>
+              Customer rollout
+            </a>
+          )}
         </div>
         <div>
           <strong>

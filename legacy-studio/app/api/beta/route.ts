@@ -1,4 +1,4 @@
-import type { TestSettings } from '@/domain/stripe-test'
+import type { RolloutSettings } from '@/domain/rollout-services'
 import { readAction, RequestProblem, send } from '../request'
 import { env } from 'cloudflare:workers'
 import { z } from 'zod'
@@ -13,7 +13,7 @@ export async function POST(req: Request) {
     if (!actor) return send({ message: 'Sign in to access the private beta.' }, 401)
     const body = await readAction(req, 'beta')
     if (!env.DB) return send({ message: 'Storage unavailable.' }, 503)
-    return send(await betaDesk(env.DB, actor, body, env as Cloudflare.Env & TestSettings))
+    return send(await betaDesk(env.DB, actor, body, env as Cloudflare.Env & RolloutSettings))
   } catch (e) {
     if (e instanceof RequestProblem) return send({ message: e.message }, e.status)
     if (e instanceof Conflict)

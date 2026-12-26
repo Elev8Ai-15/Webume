@@ -92,6 +92,8 @@ export const requestSchema = z
   })
   .strict()
 export type Member = {
+  releasedAt?: number
+  delivery?: import('./rollout.ts').Delivery
   betaAccepted?: number
   betaSeen?: string[]
   report?: PilotReport
@@ -135,6 +137,7 @@ type Trial = {
   score?: Ticket['score']
 }
 export type Organization = {
+  rollout?: import('./rollout.ts').Rollout
   beta?: { created: number; enabled: boolean; revision?: number; seen?: string[] }
   renewals?: Proposal[]
   followUps?: FollowUp[]
@@ -267,6 +270,7 @@ export function change(
       log('Invited ' + a.email + ' as ' + a.role)
       break
     case 'join':
+      check(!o.rollout || m?.releasedAt, 'This invitation has not been released.')
       check(!o.beta || m?.betaAccepted, 'Review your invitation in Private beta first.')
       check(
         m &&

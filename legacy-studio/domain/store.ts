@@ -211,10 +211,10 @@ export async function commit(
     }
     if (cmd.invalidate)
       statements.push(q('DELETE FROM invites WHERE space=? AND target=?', space, cmd.invalidate))
-    if (['invite', 'join', 'remove'].includes(cmd.action)) {
+    if (['invite', 'join', 'remove', 'rollout.release', 'rollout.hold'].includes(cmd.action)) {
       statements.push(q('DELETE FROM invites WHERE space=? AND target=?', space, target))
       for (const m of cmd.org.members)
-        if (!m.removed)
+        if (!m.removed && (!cmd.org.rollout || m.releasedAt))
           statements.push(
             q(
               'INSERT INTO invites(token,space,target,recipient,expires) VALUES(?,?,?,?,?)',

@@ -6,6 +6,14 @@ import { localAction, day } from './billing.ts'
 import { betaEligibility } from './beta-eligibility.ts'
 import { norm, inspect } from './licenses.ts'
 
+import {
+  rolloutCommands,
+  controlSeat,
+  rolloutView,
+  type ServiceState,
+  disconnected,
+} from './rollout.ts'
+
 const confirm = z.literal(true)
 const id = z.string().uuid()
 const email = z.string().trim().toLowerCase().email().max(200)
@@ -15,6 +23,7 @@ export const betaRequest = z
   .object({
     mode: z.enum(['sample', 'personal']),
     org: id.optional(),
+    rollout: z.literal(true).optional(),
     as: id.optional(),
     version: z.number().int().nonnegative().optional(),
     cmd: z
@@ -22,6 +31,7 @@ export const betaRequest = z
         z
           .object({
             type: z.literal('createBeta'),
+            controlled: z.literal(true).optional(),
             name: field(90),
             scope: field(75),
             reader: email,
@@ -30,7 +40,15 @@ export const betaRequest = z
             confirm,
           })
           .strict(),
-        z.object({ type: z.literal('sampleBeta'), plan, confirm }).strict(),
+        z
+          .object({
+            type: z.literal('sampleBeta'),
+            plan,
+            confirm,
+            controlled: z.literal(true).optional(),
+          })
+          .strict(),
+        ...rolloutCommands,
         z.object({ type: z.literal('acceptBeta'), confirm }).strict(),
         z.object({ type: z.literal('prepareBetaLicense'), confirm }).strict(),
         z.object({ type: z.literal('fundBeta'), confirm }).strict(),
@@ -48,8 +66,10 @@ export type BetaAction = NonNullable<BetaInput['cmd']>
 export type Entry = { id: string; name: string; role: 'owner' | 'reader' | 'reviewer' }
 export const unavailable =
   'This beta invitation is unavailable. Check your account or contact the owner.'
-export const ownTeams = (s: Studio): Entry[] =>
-  s.organizations.filter((o) => o.beta).map((o) => ({ id: o.id, name: o.name, role: 'owner' }))
+export const ownTeams = (s: Studio, controlled = false): Entry[] =>
+  s.organizations
+    .filter((o) => o.beta && (!controlled || o.rollout))
+    .map((o) => ({ id: o.id, name: o.name, role: 'owner' }))
 export const sampleOwner: Actor = {
   userId: 'beta-sample',
   email: 'owner@example.org',
@@ -62,6 +82,7 @@ export function seat(o: Organization, actor: Actor, now: number, as?: string) {
   return o.members.find(
     (m) =>
       !m.removed &&
+      (!o.rollout || m.releasedAt) &&
       (m.joined || m.expires > now) &&
       (as
         ? m.id === as
@@ -91,7 +112,7 @@ function create(
   check(demo === (mode === 'sample'), 'Choose the creation option for this workspace.')
   const team = demo
     ? {
-        name: 'Magnolia Packaging',
+        name: cmd.controlled ? 'Meridian Packaging' : 'Magnolia Packaging',
         scope: 'Atlas 40',
         reader: 'lee@example.org',
         reviewer: 'nia@example.org',
@@ -109,6 +130,11 @@ function create(
   for (const role of ['reader', 'reviewer'] as const)
     change(s, o, undefined, { type: 'invite', email: team[role], role }, actor, now, mode)
   localAction(o, { type: 'invoice', plan: cmd.plan }, mode, now)
+  if (cmd.controlled)
+    o.rollout = {
+      payer: o.members.find((m) => m.role === 'reader')!.id,
+      invoice: o.billing!.bills[0].id,
+    }
   return o
 }
 function prepareLicense(s: Studio, o: Organization, now: number) {
@@ -202,13 +228,24 @@ function notices(
           : 'The owner must enable new matches.',
     )
     if (!m) {
-      const pending = o.members.filter((x) => !x.removed && !x.joined && x.expires > now).length
+      const pending = o.members.filter(
+        (x) => !x.removed && !x.joined && x.expires > now && (!o.rollout || x.releasedAt),
+      ).length
+      const held = o.members.filter(
+        (x) => !x.removed && !x.releasedAt && o.rollout && x.expires > now,
+      ).length
       const expired = o.members.filter((x) => !x.removed && !x.joined && x.expires <= now).length
       const joined = o.members.filter((x) => !x.removed && x.joined).length
       add(
-        'seats-' + o.members.length + '-' + joined + '-' + pending + '-' + expired,
+        'seats-' + o.members.length + '-' + joined + '-' + pending + '-' + expired + '-' + held,
         'Team invitations',
-        joined + ' joined · ' + pending + ' waiting · ' + expired + ' expired',
+        joined +
+          ' joined · ' +
+          pending +
+          ' waiting · ' +
+          expired +
+          ' expired' +
+          (held ? ' · ' + held + ' held' : ''),
       )
     }
     if (m?.role === 'reviewer') {
@@ -286,6 +323,7 @@ export function betaSession(
   now: number,
   remote: boolean,
   provider: Provider,
+  services: ServiceState = disconnected,
 ) {
   const { mode, org, as, cmd } = input
   const demo = mode === 'sample'
@@ -320,6 +358,20 @@ export function betaSession(
     } else {
       check(!m, 'Only the owner can change the beta.')
       switch (cmd.type) {
+        case 'release':
+        case 'hold':
+        case 'sendInvite':
+        case 'checkDelivery':
+        case 'checkPrices':
+        case 'simulateFailure':
+        case 'assignPayer':
+          controlSeat(o, cmd, mode, now)
+          action = 'rollout.' + cmd.type
+          break
+        case 'checkoutBeta':
+        case 'syncBeta':
+          check(false, 'Use your customer account.')
+          break
         case 'setBeta':
           check(cmd.enabled !== o.beta.enabled, 'This setting is already saved.')
           check(
@@ -375,6 +427,21 @@ export function betaSession(
     name: o.name,
     scope: o.scope,
     role: m?.role ?? ('owner' as const),
+    controlled: !!o.rollout,
+    rollout: owner && o.rollout ? rolloutView(o, mode, now, services) : undefined,
+    customerPayment:
+      accepted &&
+      m &&
+      m.role === 'reader' &&
+      o.rollout?.payer === m.id &&
+      bill?.id === o.rollout.invoice &&
+      !demo &&
+      services.sandbox
+        ? {
+            started: !!o.billing?.bills.find((b) => b.id === bill.id)?.session,
+            open: bill.state === 'Open',
+          }
+        : undefined,
     paused: o.paused,
     pending: !!m && !m.joined,
     expires: m && !m.joined ? m.expires : undefined,
@@ -382,7 +449,9 @@ export function betaSession(
     messages,
     seats: demo
       ? o.members
-          .filter((x) => !x.removed && (x.joined || x.expires > now))
+          .filter(
+            (x) => !x.removed && (!o.rollout || x.releasedAt) && (x.joined || x.expires > now),
+          )
           .map((x) => ({ id: x.id, role: x.role }))
       : [],
     owner: owner
@@ -398,6 +467,7 @@ export function betaSession(
               email: x.email,
               role: x.role,
               joined: x.joined,
+              held: !!o.rollout && !x.releasedAt,
               expires: x.expires,
             })),
           canPrepare:

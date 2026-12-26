@@ -123,6 +123,7 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   const pages = {
     '/': Home,
     '/beta': Beta,
+    '/rollout': () => React.createElement(Beta, { rollout: true }),
     '/executive': Executive,
     '/renewals': Renewals,
     '/retention': Retention,
@@ -1523,6 +1524,71 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   await mount('/beta?mode=personal')
   has('Membership confirmed')
   assert(!text(document.body).includes('Sandbox configuration'))
+  actor = 'rollout-owner'
+  await mount('/?mode=sample')
+  assert(one('a[href="/rollout?mode=sample"]'))
+  await mount('/rollout?mode=sample')
+  await click('Start rollout rehearsal')
+  has('Meridian Packaging')
+  assert(!btn('Simulate reader email'))
+  await click('Release reader invitation')
+  await click('Simulate reader failure')
+  has('Delivery unconfirmed')
+  await click('Retry reader email')
+  has('Simulated email · Accepted')
+  await click('Simulate reader delivery')
+  await click('Refresh rollout')
+  has('Simulated email · Delivered')
+  assert(!btn('Retry reader email'))
+  await click('Release reviewer invitation')
+  await click('Hold reviewer invitation')
+  await click('Confirm hold')
+  assert(!btn('Simulate reviewer email'))
+  await click('Release reviewer invitation')
+  await click('Simulate payment checks')
+  has('Last check')
+  assert(!btn('Enable matching'))
+  const asReader = all('a')
+    .find((a) => text(a) === 'View as reader')
+    .getAttribute('href')
+  await mount(asReader)
+  await check()
+  await click('Accept reader invitation')
+  has('Membership confirmed')
+  await mount('/rollout?mode=sample')
+  has('Joined')
+  await mount('/rollout?mode=personal')
+  await fill({
+    'Team name': 'Granite Team',
+    'Case scope': 'Atlas 40',
+    'Reader email': 'roll-reader@example.org',
+    'Reviewer email': 'roll-reviewer@example.org',
+  })
+  await click('Save held invitations')
+  has('Two invitations saved on hold')
+  has('Read-only settings missing')
+  const customerLink = one('input[aria-label="Customer sign-in link"]').value
+  assert(customerLink.includes('/welcome?org=') && !customerLink.includes('example.org'))
+  const management = w.location.pathname + w.location.search
+  actor = 'roll-reader'
+  await mount('/beta?mode=personal')
+  assert(!text(document.body).includes('Granite Team'))
+  actor = 'rollout-owner'
+  await mount(management)
+  await click('Release reader invitation')
+  assert(!btn('Review reader email'))
+  actor = 'roll-reader'
+  await mount('/beta?mode=personal')
+  has('Granite Team')
+  assert(!text(document.body).includes('roll-reviewer@example.org'))
+  assert(!btn('Release reviewer invitation'))
+  await check()
+  await click('Accept reader invitation')
+  assert(!btn('Prepare test checkout'))
+  actor = 'rollout-owner'
+  await mount(management)
+  assert(!btn('Hold reader invitation'))
+  has('Release reviewer invitation')
   console.log(
     'Total labels',
     buttons.size,

@@ -26,6 +26,7 @@ import {
   PanelsTopLeft,
   LayoutDashboard,
   KeyRound,
+  Send,
   Users,
 } from 'lucide-react'
 import {
@@ -380,6 +381,14 @@ export default function Home() {
                     <small>Review test revenue, customers, royalties and open work.</small>
                   </span>
                   <span>View business</span>
+                </a>
+                <a href={'/rollout?mode=' + mode} className="story-banner access-banner">
+                  <Send aria-hidden="true" size={22} />
+                  <span>
+                    <b>Customer rollout</b>
+                    <small>Release invitations, track delivery and verify payment settings.</small>
+                  </span>
+                  <span>Open rollout</span>
                 </a>
                 <a href={'/beta?mode=' + mode} className="story-banner">
                   <KeyRound aria-hidden="true" size={22} />

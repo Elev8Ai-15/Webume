@@ -13,7 +13,7 @@ export function preview(raw: unknown) {
     const at = Date.now()
     check(!cmd || version === state.version, 'Refresh before continuing.')
     check(!cmd || (creating(cmd) ? !org && !as : !!org), 'Select a team first.')
-    const target = creating(cmd) ? undefined : (org ?? ownTeams(state.data)[0]?.id)
+    const target = creating(cmd) ? undefined : (org ?? ownTeams(state.data, input.rollout)[0]?.id)
     const team =
       cmd || target
         ? betaSession(state.data, sampleOwner, { ...input, org: target }, at, false, offline).team
@@ -26,7 +26,7 @@ export function preview(raw: unknown) {
       team,
       version: state.version,
       homeVersion: state.version,
-      list: ownTeams(state.data),
+      list: ownTeams(state.data, input.rollout),
       mode,
       at,
     } satisfies BetaSnapshot)

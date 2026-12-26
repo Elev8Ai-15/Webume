@@ -1,8 +1,10 @@
 # Webume | Legacy Intelligence
 
-Private pilot studio for preserving the expertise behind a career. Read docs/PLAN.md for the design, docs/OPERATIONS.md for the architecture and integration/webume/README.md for the optional source-side export route. This standalone v18 app has its own dependency lock, build and test commands. Run them inside the legacy-studio directory. The original Webume application remains at the repository root.
+Private pilot studio for preserving the expertise behind a career. Read docs/PLAN.md for the design, docs/OPERATIONS.md for the architecture and integration/webume/README.md for the optional source-side export route. This standalone v19 app has its own dependency lock, build and test commands. Run them inside the legacy-studio directory. The original Webume application remains at the repository root.
 
 ## Try it
+
+- Choose **Sample → Customer rollout → Start rollout rehearsal**. Release a seat, recover a simulated email failure, check the two plan prices and open the customer journey. See [Customer rollout](docs/CUSTOMER-ROLLOUT.md).
 
 - Choose **Sample → Private beta → Start beta walkthrough**. Accept both fictional invitations, simulate case approval and payment, then enable or suspend matching. See [Private beta](docs/PRIVATE-BETA.md) for the access rules and verification results.
 
@@ -28,7 +30,7 @@ Private pilot studio for preserving the expertise behind a career. Read docs/PLA
 - Employer view prints a profile and can save a portable web page. Inspect it before sharing. Private data export contains sensitive notes and is intended only for the owner. Archive export is one-way. Import accepts a career profile, not a full workspace backup.
 
 ## Stability checks
-Run `npm run verify` after installing dependencies for the complete automated check. See [Phase 18 verification](docs/PRIVATE-BETA.md), [Phase 17 verification](docs/EXECUTIVE-AUDIT.md) and the [earlier calibration audit](docs/STABILITY-AUDIT.md) for coverage and limits.
+Run `npm run verify` after installing dependencies for the complete automated check. See [Phase 19 verification](docs/CUSTOMER-ROLLOUT.md), [Phase 18 verification](docs/PRIVATE-BETA.md), [Phase 17 verification](docs/EXECUTIVE-AUDIT.md) and the [earlier calibration audit](docs/STABILITY-AUDIT.md) for coverage and limits.
 
 ## Portable development setup
 Use Node.js 24, npm and a modern browser. Unzip first. In the directory containing package.json run the following commands in order. The migration is for a fresh local database only.

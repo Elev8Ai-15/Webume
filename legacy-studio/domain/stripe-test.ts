@@ -223,7 +223,7 @@ export async function stripeAction(
   userId: string,
   now: number,
   request: typeof fetch = fetch,
-  buyerRequest?: string | { renewal: true },
+  buyerRequest?: string | { renewal: true } | { beta: true },
 ) {
   const enabled = access(env, userId)
   check(enabled.checkout && 'id' in a, 'Stripe test checkout is not connected for this owner.')
@@ -235,7 +235,8 @@ export async function stripeAction(
   const url =
     env.WEBUME_BILLING_ORIGIN +
     (typeof buyerRequest === 'object'
-      ? '/renewals?mode=personal&org=' + encodeURIComponent(o.id)
+      ? ('beta' in buyerRequest ? '/beta?mode=personal&org=' : '/renewals?mode=personal&org=') +
+        encodeURIComponent(o.id)
       : buyerRequest
         ? '/plans?request=' + encodeURIComponent(buyerRequest)
         : '/revenue?mode=personal&org=' + encodeURIComponent(o.id))
@@ -317,7 +318,8 @@ export async function stripeAction(
   if (a.type === 'checkout') {
     check(!o.paused && !b.paid, 'Only an open invoice can go to Checkout.')
     check(
-      !o.renewals?.some((p) => p.invoice === b.id) || typeof buyerRequest === 'object',
+      !o.renewals?.some((p) => p.invoice === b.id) ||
+        (typeof buyerRequest === 'object' && 'renewal' in buyerRequest),
       'The assigned customer must complete this renewal.',
     )
     const price = 'line_items[0][price_data]'
