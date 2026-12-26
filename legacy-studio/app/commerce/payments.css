@@ -1,0 +1,61 @@
+.cm .bt-plans {
+  margin: 24px 0;
+}
+.cm .bt-card .actions {
+  margin-top: 18px;
+  gap: 5px 18px;
+}
+.cm .cm-amount {
+  font: clamp(2.35rem, 4vw, 3.5rem) var(--serif);
+  color: var(--gold);
+  margin: 22px 0 10px;
+}
+.cm .cm-amount small {
+  font: 500 1rem system-ui;
+  color: #d4dfec;
+  display: inline-block;
+}
+.cm .cm-warn {
+  color: #ffc5a4;
+}
+.cm .cm-sim {
+  border-top: 1px solid #334458;
+  padding-top: 10px;
+}
+.cm .bt-card small {
+  display: block;
+}
+.cm .bt-item svg {
+  flex: none;
+}
+.cm .bt-hero small {
+  margin-top: 8px;
+}
+.cm .bt-check {
+  align-items: center;
+}
+.cm .bt-hero strong {
+  display: flex;
+}
+.cm .btn svg {
+  margin-left: 7px;
+}
+.cm .bt-next p {
+  margin-bottom: 10px;
+}
+.cm .bt-card .ask {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+@media (max-width: 600px) {
+  .cm .bt-card .actions {
+    align-items: flex-start;
+  }
+  .cm .bt-item {
+    gap: 10px;
+  }
+  .cm .bt-heading .actions:empty {
+    display: none;
+  }
+}

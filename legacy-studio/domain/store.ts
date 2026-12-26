@@ -255,6 +255,18 @@ export async function apply(
   const space = partition(actor.userId, mode)
   const v = await load(db, space)
   if (v.version !== version) throw new Conflict()
+  if (cmd.type === 'clear' && mode === 'personal')
+    check(
+      !v.data.organizations.some((o) =>
+        o.commerce?.terms.some(
+          (t) =>
+            t.refundPending ||
+            (t.subscription && !t.stop && t.subscriptionState !== 'canceled') ||
+            (!t.paid && !t.voided && (t.session || t.reserved)),
+        ),
+      ),
+      'Resolve open checkouts, subscriptions and pending refunds before clearing this workspace.',
+    )
   const data = transition(v.data, cmd, { mode })
   let invite: Permit | undefined
   if (cmd.type === 'invite') {

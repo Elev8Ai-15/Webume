@@ -1,3 +1,5 @@
+import { reconcileCommerce } from "../domain/live-payments";
+import type { RolloutSettings } from "../domain/rollout-services";
 import { scheduledChecks } from "../domain/reconciliation";
 import type { TestSettings } from "../domain/stripe-test";
 import handler from "vinext/server/fetch-handler";
@@ -6,7 +8,12 @@ import type { ConnectorBinding } from "../lib/connector-contract.mjs";
 
 const worker = {
   async scheduled(_event: ScheduledController, env: Cloudflare.Env) {
-    if (env.DB) await scheduledChecks(env.DB, env as Cloudflare.Env & TestSettings);
+    if (!env.DB) return;
+    try {
+      await scheduledChecks(env.DB, env as Cloudflare.Env & TestSettings);
+    } finally {
+      await reconcileCommerce(env.DB, env as Cloudflare.Env & RolloutSettings);
+    }
   },
   fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
     let binding = ctx.props?.CONNECTORS;

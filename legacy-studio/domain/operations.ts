@@ -18,7 +18,12 @@ export const ready = (r: RecipientCheck) => r.details && r.transfers && r.payout
 export function ledgerIssues(s: Studio, o: Organization, amount: number) {
   const issues = new Set<string>()
   for (const r of o.runs) {
-    if (!r.bill) continue
+    if (
+      !r.bill ||
+      (o.commerce?.terms.some((t) => t.id === r.bill) &&
+        !o.billing?.bills.some((t) => t.id === r.bill))
+    )
+      continue
 
     const bill = o.billing?.bills.find((b) => b.id === r.bill)
     const g = o.grants.find((g) => g.id === r.grant)

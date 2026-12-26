@@ -30,7 +30,7 @@ function Contact({ team, state, save, m }: { m: Row } & Props) {
         <div className="bt-kicker">
           <UserRound size={17} />
           {role}
-          {m.payer ? ' · Test buyer' : ''}
+          {m.payer ? ' · Assigned buyer' : ''}
         </div>
         <span className="ro-tag" data-active={released || m.state === 'Joined'}>
           {m.state}
@@ -246,6 +246,16 @@ export function Rollout(props: Props) {
               </>
             )}
             <div className="actions">
+              <a
+                className="link"
+                href={
+                  state.mode === 'sample' && !t.commercial
+                    ? '/commerce?mode=sample'
+                    : '/commerce' + base
+                }
+              >
+                Open payments
+              </a>
               <a className="btn" href={'/beta' + base}>
                 Open Private beta
               </a>
@@ -270,19 +280,21 @@ export function Rollout(props: Props) {
                 </small>
               </div>
             </div>
-            <div className="bt-item">
-              <CreditCard />
-              <div>
-                <b>Reader checkout</b>
-                <small>
-                  {demo
-                    ? 'Sample payments only'
-                    : r.sandbox
-                      ? 'Stripe test connection configured'
-                      : 'Stripe test settings missing'}
-                </small>
+            {!t.commercial && (
+              <div className="bt-item">
+                <CreditCard />
+                <div>
+                  <b>Reader test checkout</b>
+                  <small>
+                    {demo
+                      ? 'Sample payments only'
+                      : r.sandbox
+                        ? 'Stripe test connection configured'
+                        : 'Stripe test settings missing'}
+                  </small>
+                </div>
               </div>
-            </div>
+            )}
             <div className="bt-item">
               <ShieldCheck />
               <div>
@@ -293,7 +305,7 @@ export function Rollout(props: Props) {
                     : r.catalog
                       ? 'Read-only access configured.'
                       : 'Read-only settings missing.'}{' '}
-                  Live checkout is disabled.
+                  These checks cannot collect payments.
                 </small>
               </div>
             </div>

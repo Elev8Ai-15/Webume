@@ -31,9 +31,11 @@ export type Delivery = {
 export type Rollout = {
   payer: string
   invoice: string
+  sender?: { ok: boolean; at: number; source: string }
   probe?: { at: number; account: boolean; pilot: boolean; team: boolean; configuration: string }
 }
 export type ServiceState = {
+  payments?: import('./commerce.ts').Readiness
   mail: boolean
   sandbox: boolean
   catalog: boolean
@@ -145,6 +147,18 @@ export function inviteText(o: Organization, m: Member, origin: string) {
   ].join('\n\n')
 }
 
+export function senderReady(o: Organization, services: ServiceState, now: number) {
+  const source = services.payments?.sender
+  const verified = o.rollout?.sender
+  if (!o.commerce && !services.payments?.requireSender) return true
+  return !!(
+    source &&
+    verified?.ok &&
+    verified.source === source &&
+    verified.at <= now &&
+    verified.at > now - day
+  )
+}
 export function rolloutView(o: Organization, mode: Mode, now: number, services: ServiceState) {
   const demo = mode === 'sample'
   const r = o.rollout!
@@ -163,6 +177,7 @@ export function rolloutView(o: Organization, mode: Mode, now: number, services: 
       const d = m.delivery
       const pending = !m.joined && m.expires > now
       const available = demo || (services.mail && services.recipients.includes(m.email))
+      const ready = demo || senderReady(o, services, now)
       const canRetry = demo
         ? !d || (d.status === 'Unconfirmed' && d.attempts < 3)
         : mayAttempt(d, now)
@@ -187,7 +202,7 @@ export function rolloutView(o: Organization, mode: Mode, now: number, services: 
         checked: d?.at,
         failedCheck: d?.failedCheck,
         available,
-        send: !o.paused && available && pending && !!m.releasedAt && canRetry,
+        send: !o.paused && available && ready && pending && !!m.releasedAt && canRetry,
         refresh:
           !o.paused &&
           !!d &&
@@ -204,7 +219,7 @@ export function rolloutView(o: Organization, mode: Mode, now: number, services: 
     })
   return {
     seats,
-    mail: demo || services.mail,
+    mail: demo || (services.mail && senderReady(o, services, now)),
     sandbox: demo || services.sandbox,
     catalog: demo || services.catalog,
     checked: probe?.at,

@@ -184,6 +184,18 @@ test('compiled Worker enforces the request boundary and persists a sample throug
     { type: 'checkPrices', key: 'fixture' },
     { type: 'checkoutBeta', confirm: true, cents: 10 },
     { type: 'release', member: org19, confirm: false },
+    {
+      type: 'commercial',
+      action: {
+        kind: 'checkout',
+        term: org19,
+        confirm: true,
+        cents: 50000,
+        success_url: 'https://other.example.org',
+      },
+    },
+    { type: 'commercial', action: { kind: 'refund', term: org19, confirm: false, cents: 50000 } },
+    { type: 'commercial', action: { kind: 'reconcile', term: org19, paid: true } },
   ]) {
     assert.equal((await beta18({ ...mode, cmd, org: org19, version: 0 })).status, 400)
   }

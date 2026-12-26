@@ -4,12 +4,13 @@ import { freshPayment, plans, report } from './billing.ts'
 
 // Always evaluate from the current revision, including on a direct ticket submission.
 export function betaEligibility(s: Studio, o: Organization, mode: Mode, now: number) {
-  const r = report(s, o, now)
-  const b = o.billing?.bills.find((v) => !v.voided)
+  const account = o.commerce ? { bills: o.commerce.terms, distributions: [] } : o.billing
+  const r = report(s, o.commerce ? { ...o, billing: account } : o, now)
+  const b = account?.bills.find((v) => !v.voided)
   const bill = r.bills.find((v) => v.id === b?.id)
   const configured =
     b &&
-    b.provider === (mode === 'sample' ? 'sample' : 'stripe') &&
+    b.provider === (mode === 'sample' ? 'sample' : o.commerce ? 'live' : 'stripe') &&
     b.cents === plans[b.plan].cents &&
     b.uses === plans[b.plan].uses
   const subscriptionOk =
@@ -32,6 +33,7 @@ export function betaEligibility(s: Studio, o: Organization, mode: Mode, now: num
                 ? 'Used up'
                 : 'Funded'
   const clear =
+    !o.commerce?.terms.some((t) => t.refundPending || t.disputed || t.failedAt) &&
     !r.operations.failed &&
     !r.operations.issues.length &&
     !r.metrics.flagged &&
@@ -60,7 +62,11 @@ export function betaEligibility(s: Studio, o: Organization, mode: Mode, now: num
       ok: r.setup.licensed,
       detail: 'Approve and license a case with uses remaining.',
     },
-    { name: 'Test package', ok: paymentState === 'Funded', detail: paymentState },
+    {
+      name: o.commerce ? 'Commercial package' : 'Test package',
+      ok: paymentState === 'Funded',
+      detail: paymentState,
+    },
     {
       name: 'Payment exceptions',
       ok: clear,

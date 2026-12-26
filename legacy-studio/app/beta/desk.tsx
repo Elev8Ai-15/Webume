@@ -31,6 +31,7 @@ const notices: Record<BetaAction['type'], string> = {
   checkPrices: 'Payment checks complete. Review the account and both prices.',
   assignPayer: 'Test checkout assigned to this reader.',
   checkoutBeta: 'Test checkout prepared. Continue below.',
+  commercial: 'Payment status updated.',
   syncBeta: 'Payment checked. See Test billing for the current status.',
 }
 function Setup({
@@ -346,7 +347,11 @@ export default function BetaDesk({ rollout = false }: { rollout?: boolean } = {}
         <div className="line bt-heading">
           <div>
             <div className="eyebrow">
-              {sample ? 'Fictional team' : 'Named accounts'} · Test payments only
+              {sample
+                ? 'Fictional team · Test payments only'
+                : team?.commercial
+                  ? 'Named accounts · Commercial plan'
+                  : 'Named accounts · Test payments only'}
             </div>
             <h1>
               {rollout ? (
@@ -392,7 +397,7 @@ export default function BetaDesk({ rollout = false }: { rollout?: boolean } = {}
         <small className="bt-scope">
           {sample
             ? 'Fictional data only. No email is sent and no money moves.'
-            : 'Site permission is separate from an invitation. This private pilot has no live checkout. Email requires owner configuration and confirmation.'}
+            : 'Site permission is separate from an invitation. Commercial checkout requires owner approval. Email requires configuration and confirmation.'}
         </small>
         {error && (
           <div className="error" role="alert">

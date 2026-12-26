@@ -137,6 +137,7 @@ type Trial = {
   score?: Ticket['score']
 }
 export type Organization = {
+  commerce?: import('./commerce.ts').Commerce
   rollout?: import('./rollout.ts').Rollout
   beta?: { created: number; enabled: boolean; revision?: number; seen?: string[] }
   renewals?: Proposal[]
@@ -423,6 +424,7 @@ export function change(
       const pool = o.grants.filter(
         (g) =>
           inspect(s, o, g, now) === 'Active' &&
+          (!o.commerce || (!g.marketplace && !author(o, g.source))) &&
           (!author(o, g.source) || !!bill) &&
           (!a.listing || g.listing?.id === a.listing) &&
           (!g.marketplace || (!!bill && !!g.listing)) &&
@@ -651,7 +653,7 @@ export function project(
             .map((v) => ({ id: v.id, email: v.email })),
         }))
     : []
-  const plan = o.billing?.bills.find((b) => !b.voided)
+  const plan = (o.commerce?.terms ?? o.billing?.bills)?.find((b) => !b.voided)
   const usage =
     plan && (owner || ready)
       ? {
@@ -668,7 +670,7 @@ export function project(
       }
     : undefined
   const market = marketView(s, o, m, now, inspect)
-  if (beta && !beta.allowed) market.funded = false
+  if (o.commerce || (beta && !beta.allowed)) market.funded = false
   return {
     beta,
     usage,

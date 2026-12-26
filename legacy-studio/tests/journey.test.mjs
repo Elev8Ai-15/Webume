@@ -94,6 +94,7 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   const Home = (await import('../app/page.tsx')).default
   const Room = (await import('../app/interview/room.tsx')).default
   const Beta = (await import('../app/beta/desk.tsx')).default
+  const Payments = (await import('../app/commerce/payments.tsx')).default
   const Executive = (await import('../app/executive/desk.tsx')).default
   const Renewals = (await import('../app/renewals/desk.tsx')).default
   const Retention = (await import('../app/retention/desk.tsx')).default
@@ -123,6 +124,7 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   const pages = {
     '/': Home,
     '/beta': Beta,
+    '/commerce': Payments,
     '/rollout': () => React.createElement(Beta, { rollout: true }),
     '/executive': Executive,
     '/renewals': Renewals,
@@ -1589,6 +1591,50 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   await mount(management)
   assert(!btn('Hold reader invitation'))
   has('Release reviewer invitation')
+  await mount('/commerce?mode=personal')
+  has('Granite Team')
+  has('Commercial approval')
+  assert(!btn('Authorize Pilot checkout'))
+  actor = 'phase20'
+  await mount('/commerce?mode=personal')
+  has('Start with a named buyer')
+  await mount('/commerce?mode=sample')
+  await click('Start payment rehearsal')
+  has('Juniper Paper')
+  await click('Simulate sender verification')
+  has('Simulated domain verified')
+  await click('Open sample checkout')
+  has('Awaiting payment')
+  await click('Simulate confirmed payment')
+  await click('Enable matching')
+  has('Matching open')
+  await click('Simulate failed check')
+  has('Matching locked')
+  await click('Run sample reconciliation')
+  has('Matching open')
+  await click('Simulate dispute')
+  has('Matching locked')
+  await click('Resolve sample dispute')
+  await click('Full refund')
+  await click('Confirm sample $500 refund')
+  has('Refund pending')
+  await click('Confirm sample refund')
+  await click('Refresh payments')
+  has('Refunded $500')
+  has('Net $0')
+  has('Matching locked')
+  await click('Try another plan')
+  await click('Start payment rehearsal')
+  has('Elm Paper')
+  await click('Open sample checkout')
+  await click('Simulate confirmed payment')
+  assert(!btn('Full refund'))
+  await click('Stop renewal')
+  await click('Stop at term end')
+  has('Renewal stopped')
+  assert(btn('Full refund'))
+  await mount('/commerce?mode=personal')
+  has('Start with a named buyer')
   console.log(
     'Total labels',
     buttons.size,

@@ -1,3 +1,4 @@
+import { liveAction } from './live-payments.ts'
 import { commit, load, Conflict, partition, type Actor } from './store.ts'
 import {
   betaRequest,
@@ -46,8 +47,9 @@ export async function betaDesk(
   check(!cmd || (creating(cmd) ? !org && !as : !!org), unavailable)
   const home = partition(actor.userId, mode)
   const local = await load(db, home)
-  const list = ownTeams(local.data, input.rollout)
-  check(!input.rollout || !as, unavailable)
+  const list = ownTeams(local.data, input.rollout || input.commerce, demo && input.commerce)
+  check(!input.rollout || (!as && !input.commerce), unavailable)
+  check(!input.commerce || !as, unavailable)
   const spaces = new Map<string, string>()
   if (!demo && !input.rollout) {
     const result = await db
@@ -58,6 +60,7 @@ export async function betaDesk(
  JOIN json_each(r.data,'$.members') m ON i.token='org-'||json_extract(m.value,'$.id')
  WHERE i.target LIKE 'org:%' AND i.recipient=? AND i.expires>? AND i.space<>?
  AND json_extract(i.space,'$[1]')='personal' AND json_extract(r.data,'$.beta') IS NOT NULL
+ AND (?=0 OR (json_extract(r.data,'$.rollout') IS NOT NULL AND json_extract(r.data,'$.commerce.payer')=json_extract(m.value,'$.id')))
  AND (json_extract(r.data,'$.rollout') IS NULL OR json_extract(m.value,'$.releasedAt') IS NOT NULL)
  AND json_extract(m.value,'$.email')=i.recipient AND json_extract(m.value,'$.removed') IS NULL
  AND coalesce(json_extract(m.value,'$.reservedFor'),?)=?
@@ -65,7 +68,16 @@ export async function betaDesk(
  OR json_extract(m.value,'$.account')=?)
  ORDER BY i.rowid DESC LIMIT 50`,
       )
-      .bind(actor.email.toLowerCase(), now, home, actor.userId, actor.userId, now, actor.userId)
+      .bind(
+        actor.email.toLowerCase(),
+        now,
+        home,
+        input.commerce ? 1 : 0,
+        actor.userId,
+        actor.userId,
+        now,
+        actor.userId,
+      )
       .all<Entry & { space: string }>()
     for (const { space, ...row } of result.results) {
       spaces.set(row.id, space)
@@ -93,6 +105,37 @@ export async function betaDesk(
   const team = data.organizations.find((o) => o.id === target && o.beta && o.rollout)
   let handled = false
   let before = current.data
+  if (cmd?.type === 'commercial' && !demo) {
+    check(team && !as, unavailable)
+    const member = remote ? seat(team, actor, now) : undefined
+    check(!remote || member, unavailable)
+    if (cmd.action.kind === 'authorize' || cmd.action.kind === 'checkout')
+      check(
+        JSON.stringify(data).length < 575000,
+        'Leave room for payment records before starting a new term.',
+      )
+    result.checkout = await liveAction(
+      data,
+      team,
+      member,
+      cmd.action,
+      owner,
+      env,
+      now,
+      request,
+      async () => {
+        await commit(db, space, result.version, before, data, {
+          type: 'partners',
+          action: 'commerce.reserve',
+          org: team,
+        })
+        before = structuredClone(data)
+        result.version++
+        if (!remote) result.homeVersion++
+      },
+    )
+    handled = true
+  }
   if (
     cmd &&
     !demo &&
@@ -146,10 +189,15 @@ export async function betaDesk(
     services,
   )
   if (cmd) {
-    check(!input.rollout || row.org.rollout, unavailable)
+    check(!(input.rollout || input.commerce) || row.org.rollout, unavailable)
     await commit(db, space, result.version, before, data, {
       type: 'partners',
-      action: handled ? 'rollout.' + cmd.type : row.action,
+      action:
+        cmd.type === 'commercial'
+          ? 'commerce.' + cmd.action.kind
+          : handled
+            ? 'rollout.' + cmd.type
+            : row.action,
       org: row.org,
     })
     result.version++

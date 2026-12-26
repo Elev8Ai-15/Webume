@@ -27,6 +27,7 @@ import {
   LayoutDashboard,
   KeyRound,
   Send,
+  CreditCard,
   Users,
 } from 'lucide-react'
 import {
@@ -382,7 +383,15 @@ export default function Home() {
                   </span>
                   <span>View business</span>
                 </a>
-                <a href={'/rollout?mode=' + mode} className="story-banner access-banner">
+                <a href={'/commerce?mode=' + mode} className="story-banner">
+                  <CreditCard aria-hidden="true" size={22} />
+                  <span>
+                    <b>Payments</b>
+                    <small>Review checkout, billing status and refunds.</small>
+                  </span>
+                  <span>Open payments</span>
+                </a>
+                <a href={'/rollout?mode=' + mode} className="story-banner">
                   <Send aria-hidden="true" size={22} />
                   <span>
                     <b>Customer rollout</b>

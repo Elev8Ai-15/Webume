@@ -242,7 +242,17 @@ function Funding({ team: t, state, save }: Props) {
   if (!b && !provider) return null
   return (
     <section className="bt-card">
-      <h2>Test billing</h2>
+      <h2>{t.commercial ? 'Commercial plan' : 'Test billing'}</h2>
+      {t.commerce && (
+        <a
+          className="link"
+          href={
+            state.mode === 'sample' && !t.commercial ? '/commerce?mode=sample' : '/commerce' + base
+          }
+        >
+          Open payments
+        </a>
+      )}
       {b ? (
         <>
           <div className="bt-price">
@@ -286,7 +296,7 @@ function Funding({ team: t, state, save }: Props) {
         </div>
       )}
       {t.owner?.licenseEnd && <small>Case coverage through {date(t.owner.licenseEnd)} UTC</small>}
-      {provider && state.mode === 'personal' && (
+      {!t.commercial && provider && state.mode === 'personal' && (
         <>
           <div className="bt-item">
             <ShieldCheck size={20} />
@@ -300,12 +310,11 @@ function Funding({ team: t, state, save }: Props) {
             </div>
           </div>
           <small>
-            Configuration alone cannot verify settlement. Use Launch for provider checks. Production
-            billing is disabled.
+            Configuration alone cannot verify settlement. Use Launch for provider checks.
           </small>
         </>
       )}
-      {t.owner && (
+      {t.owner && !t.commercial && (
         <a className="link" href={'/revenue' + base}>
           Manage test invoices
         </a>

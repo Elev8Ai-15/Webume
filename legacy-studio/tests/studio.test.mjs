@@ -4166,3 +4166,427 @@ test('Rollout reader checkout is scoped to the assigned joined buyer. Redirects 
   await assert.rejects(pay(reader))
   await assert.rejects(pay(reader, sync))
 })
+
+import { reconcileCommerce } from '../domain/live-payments.ts'
+
+function practice20(plan = 'pilot') {
+  const s = sample()
+  const send = (cmd, at = now) =>
+    betaSession(
+      s,
+      sampleOwner,
+      { mode: 'sample', org: s.organizations[0]?.id, cmd },
+      at,
+      false,
+      offline,
+    ).team
+  send({ ...sample18, plan, controlled: true, rehearsal: true })
+  const o = s.organizations[0],
+    t = o.commerce.terms[0]
+  const m = o.members.find((x) => x.role === 'reader')
+  const act = (kind, extra = {}) =>
+    send({ type: 'commercial', action: { kind, term: t.id, ...extra } })
+  const run = () =>
+    updateTeam(
+      s,
+      o,
+      m,
+      { ...testCmd, ticket: 'C-' + o.runs.length },
+      { userId: m.account, email: m.email },
+      now,
+      'sample',
+    )
+  return { s, o, t, send, act, run }
+}
+for (const plan of ['pilot', 'team'])
+  test(
+    'Commerce rehearsal for ' + plan + ' enforces new ticket holds and separates the test ledger',
+    () => {
+      const { s, o, t, send, act, run } = practice20(plan)
+      const confirm = { cents: t.cents, confirm: true }
+      assert(o.billing.bills[0].voided)
+      assert.throws(() => send(enabled18))
+      assert.throws(() => act('checkout', { ...confirm, cents: 1 }))
+      act('checkout', confirm)
+      const sim = (event) => act('simulate', { event })
+      assert(!act('reconcile').allowed)
+      assert(!sim('paid').allowed)
+      assert(send(enabled18).allowed)
+      run()
+      assert.equal(o.runs[0].bill, t.id)
+      assert.equal(report(s, o, now).metrics.gross, 0)
+      assert(!sim('failure').allowed)
+      assert.throws(run, /locked/)
+      assert(act('reconcile').allowed)
+      assert(!sim('disputed').allowed)
+      assert.throws(run, /locked/)
+      assert(sim('restored').allowed)
+      if (plan === 'team') {
+        assert.throws(() => act('refund', confirm))
+        assert(act('stopRenewal', { confirm: true }).allowed)
+      }
+      assert(!act('refund', confirm).allowed)
+      assert.throws(run, /locked/)
+      assert(!act('reconcile').allowed)
+      assert(!sim('refundConfirmed').allowed)
+      assert.equal(t.refunded, t.cents)
+      assert.throws(() => act('refund', confirm))
+      assert.equal(o.runs.length, 1)
+    },
+  )
+
+const settings20 = {
+  ...setup19,
+  STRIPE_COMMERCE_KEY: ['rk', 'live', 'writefixture'].join('_'),
+  WEBUME_LIVE_BUYERS: reader.email,
+  WEBUME_LIVE_CHECKOUT: 'enabled',
+  WEBUME_LIVE_REFUNDS: 'enabled',
+  WEBUME_LIVE_RECONCILE: 'enabled',
+  RESEND_DOMAIN_ID: '7402376e-dcfb-42bd-908b-9a5ebca995f6',
+}
+async function personal20(test, plan = 'pilot') {
+  const { s, o } = practice20(plan)
+  delete o.commerce
+  const b = o.billing.bills[0]
+  delete b.voided
+  b.provider = 'stripe'
+  o.rollout.probe = {
+    at: now,
+    configuration: 'acct_fixture/price_One/price_Two',
+    pilot: true,
+    account: true,
+    team: true,
+  }
+  for (const m of o.members) {
+    const who = m.role === 'reader' ? reader : other
+    m.email = who.email
+    m.account = who.userId
+  }
+  const mode = 'personal',
+    space = partition(actor.userId, mode),
+    db = await dbTest(test)
+  const state = () => load(db, space)
+  await commit(db, space, 0, (await state()).data, s, {
+    type: 'partners',
+    action: 'invite',
+    org: o,
+  })
+  const latest = async () => (await state()).data.organizations[0].commerce?.terms[0]
+  const calls = []
+  const provider = {
+    paid: false,
+    period: 0,
+    stop: false,
+    disputed: false,
+    refund: 'pending',
+    amount: b.cents,
+  }
+  const request = async (url, opts) => {
+    const path = url.split('/v1/')[1]
+    const form = new URLSearchParams(opts.body)
+    calls.push({ path, method: opts.method, key: opts.headers['Idempotency-Key'], form })
+    assert.equal(opts.headers.Authorization, 'Bearer ' + settings20.STRIPE_COMMERCE_KEY)
+    const id = (await latest()).id
+    const live = { livemode: true, currency: 'usd' }
+    const n = provider.period,
+      days = 30 * day
+    const charge = (k) => ({
+      ...live,
+      id: 'ch_' + k,
+      amount: provider.amount,
+      amount_refunded: 0,
+      disputed: provider.disputed,
+      created: (now + k * days) / 1000,
+      paid: true,
+      captured: true,
+      payment_intent: 'pi_' + k,
+    })
+    if (path === 'account')
+      return Response.json({
+        id: 'acct_fixture',
+        object: 'account',
+        charges_enabled: true,
+        payouts_enabled: true,
+      })
+    if (path.startsWith('checkout/sessions'))
+      return Response.json({
+        ...live,
+        id: 'cs_live_fixture',
+        amount_total: b.cents,
+        client_reference_id: id,
+        mode: plan === 'pilot' ? 'payment' : 'subscription',
+        status: provider.expired ? 'expired' : provider.paid ? 'complete' : 'open',
+        payment_status: provider.paid ? 'paid' : 'unpaid',
+        url: provider.url ?? 'https://checkout.stripe.com/c/pay/cs_live_fixture',
+        payment_intent: 'pi_0',
+        subscription: 'sub_0',
+        invoice: provider.omitInvoice ? null : 'in_0',
+      })
+    if (path.startsWith('payment_intents/'))
+      return Response.json({
+        ...live,
+        id: 'pi_' + n,
+        status: 'succeeded',
+        amount_received: b.cents,
+        latest_charge: charge(n),
+      })
+    if (path.startsWith('charges/')) return Response.json(charge(Number(path.split('_')[1])))
+    if (path.startsWith('subscriptions/')) {
+      if (opts.method === 'POST') provider.stop = form.get('cancel_at_period_end') === 'true'
+      return Response.json({
+        livemode: true,
+        id: 'sub_0',
+        status: provider.status ?? 'active',
+        latest_invoice: 'in_' + n,
+        cancel_at_period_end: provider.stop,
+        items: { has_more: false, data: [{ quantity: 1, price: { id: 'price_Two' } }] },
+      })
+    }
+    if (path.startsWith('invoices/'))
+      return Response.json({
+        ...live,
+        id: 'in_' + n,
+        status: 'paid',
+        amount_paid: b.cents,
+        parent: { subscription_details: { subscription: 'sub_0' } },
+        lines: {
+          has_more: false,
+          data: [
+            {
+              quantity: 1,
+              period: { start: (now + days * n) / 1000, end: (now + days * (n + 1)) / 1000 },
+              pricing: { price_details: { price: 'price_Two' } },
+            },
+          ],
+        },
+      })
+    if (path.startsWith('invoice_payments?'))
+      return Response.json({
+        has_more: false,
+        data: [
+          {
+            ...live,
+            status: 'paid',
+            amount_paid: b.cents,
+            invoice: 'in_' + n,
+            payment: { type: 'payment_intent', payment_intent: 'pi_' + n },
+          },
+        ],
+      })
+    if (path.startsWith('refunds')) {
+      if (opts.method === 'POST') assert((await latest()).refundPending)
+      return Response.json({
+        currency: 'usd',
+        id: 're_fixture',
+        charge: 'ch_' + n,
+        amount: b.cents,
+        status: provider.refund,
+      })
+    }
+    throw Error('Unexpected request ' + path)
+  }
+  const send = async (who, cmd, at = now, env = settings20, net = request) =>
+    betaDesk(
+      db,
+      who,
+      { mode, org: o.id, version: (await state()).version, commerce: true, cmd },
+      env,
+      at,
+      net,
+    )
+  const act = async (who, kind, at = now, env = settings20, net = request) => {
+    const term = (await latest())?.id
+    const amount = { cents: b.cents, confirm: true }
+    const action =
+      kind === 'authorize'
+        ? { kind, invoice: b.id, ...amount }
+        : kind === 'reconcile'
+          ? { kind, term }
+          : kind === 'stopRenewal'
+            ? { kind, term, confirm: true }
+            : { kind, term, ...amount }
+    return send(who, { type: 'commercial', action }, at, env, net)
+  }
+  const poll = (at) => reconcileCommerce(db, settings20, at, request)
+  return { db, provider, state, latest, send, act, poll, calls, org: o.id }
+}
+
+test('Commerce named buyer, revision-safe checkout, read-only polling, access recovery and refund persistence', async (t) => {
+  const { db, act, provider, state, latest, send, calls, poll, org } = await personal20(t)
+  assert.equal(await reconcileCommerce(db, {}, now), 0)
+  for (const k of [
+    'WEBUME_LIVE_CHECKOUT',
+    'WEBUME_LIVE_BUYERS',
+    'WEBUME_LIVE_REFUNDS',
+    'WEBUME_LIVE_RECONCILE',
+    'STRIPE_COMMERCE_KEY',
+  ]) {
+    await assert.rejects(act(actor, 'authorize', now, { ...settings20, [k]: '' }))
+  }
+  await assert.rejects(act(actor, 'authorize', now + day))
+  await assert.rejects(act(reader, 'authorize'))
+  await act(actor, 'authorize')
+  await assert.rejects(act(actor, 'checkout'))
+  await assert.rejects(act(other, 'checkout'))
+  await assert.rejects(
+    send(reader, {
+      type: 'commercial',
+      action: { kind: 'simulate', event: 'paid', term: (await latest()).id },
+    }),
+  )
+  await assert.rejects(
+    act(reader, 'checkout', now, { ...settings20, WEBUME_LIVE_BUYERS: 'other@example.org' }),
+  )
+  assert.equal(calls.length, 0)
+  const failed = await act(reader, 'checkout', now, settings20, async (url, opt) => {
+    if (opt.method === 'POST') {
+      assert((await latest()).reserved)
+      throw Error('Timed out')
+    }
+    return Response.json({
+      object: 'account',
+      id: 'acct_fixture',
+      charges_enabled: true,
+      payouts_enabled: true,
+    })
+  })
+  assert(!failed.checkout)
+  assert((await latest()).failedAt)
+  await assert.rejects(
+    apply(db, actor, 'personal', (await state()).version, { type: 'clear', confirm: 'CLEAR' }),
+    /open checkouts/,
+  )
+  const started = await act(reader, 'checkout')
+  assert.equal(started.checkout, 'https://checkout.stripe.com/c/pay/cs_live_fixture')
+  const open = calls.at(-1)
+  assert.equal(open.form.get('line_items[0][price]'), 'price_One')
+  assert.equal(
+    open.form.get('success_url'),
+    setup19.WEBUME_RELEASE_ORIGIN + '/commerce?mode=personal&org=' + org + '&return=success',
+  )
+  assert(open.key.endsWith((await latest()).id))
+  assert(!(await act(reader, 'reconcile')).team.allowed)
+  assert(!JSON.stringify(await send(reader)).includes('cs_live_'))
+  assert(!JSON.stringify(await send(reader)).includes('acct_fixture'))
+  assert.equal((await state()).data.organizations[0].billing.bills[0].paid, undefined)
+  const at = now + 6 * 60000
+  provider.paid = true
+  assert.equal(await poll(now + 60000), 0)
+  assert.equal(await poll(at), 1)
+  assert.equal((await latest()).paid, now)
+  assert.equal(await poll(at), 0)
+  assert.equal(calls.filter((c) => c.method !== 'GET').length, 1)
+  assert((await send(actor, enabled18, at)).team.allowed)
+  assert(!(await send(actor, undefined, at + day)).team.allowed)
+  provider.amount = 1
+  assert(!(await act(reader, 'reconcile', at)).team.allowed)
+  assert((await latest()).failedAt)
+  provider.amount = 50000
+  assert((await act(actor, 'reconcile', at)).team.allowed)
+  provider.disputed = true
+  assert(!(await act(actor, 'reconcile', at)).team.allowed)
+  await assert.rejects(act(actor, 'refund', at))
+  provider.disputed = false
+  await act(actor, 'reconcile', at)
+  await assert.rejects(act(reader, 'refund', at))
+  await assert.rejects(act(actor, 'refund', at, { ...settings20, WEBUME_LIVE_REFUNDS: '' }))
+  assert(!(await act(actor, 'refund', at)).team.allowed)
+  assert.equal((await latest()).refund.state, 'Pending')
+  await assert.rejects(act(actor, 'refund', at))
+  assert.equal(calls.filter((x) => x.path === 'refunds').length, 1)
+  provider.refund = 'succeeded'
+  assert.equal(await poll(at + 6 * 60000), 1)
+  assert.equal((await latest()).refund.state, 'Confirmed')
+  assert.equal((await latest()).refunded, 50000)
+  assert(!(await send(actor, undefined, at + 6 * 60000)).team.allowed)
+})
+test('Commerce Team verifies invoice, advances only once per paid period and stops renewal before refund', async (t) => {
+  const { act, send, provider, latest, state, db } = await personal20(t, 'team')
+  await act(actor, 'authorize')
+  await act(reader, 'checkout')
+  provider.omitInvoice = true
+  provider.paid = true
+  await act(reader, 'reconcile')
+  assert((await send(actor, enabled18)).team.allowed)
+  await assert.rejects(act(actor, 'refund'))
+  provider.status = 'past_due'
+  assert(!(await act(reader, 'reconcile')).team.allowed)
+  provider.status = 'active'
+  const at = now + 30 * day
+  provider.period = 1
+  assert((await act(actor, 'reconcile', at)).team.allowed)
+  assert.equal((await latest()).charge, 'ch_1')
+  await assert.rejects(
+    apply(db, actor, 'personal', (await state()).version, { type: 'clear', confirm: 'CLEAR' }),
+    /subscriptions/,
+  )
+  await act(actor, 'reconcile', at)
+  assert.equal((await state()).data.organizations[0].commerce.terms.length, 2)
+  assert((await act(reader, 'stopRenewal', at)).team.allowed)
+  assert((await latest()).stop)
+  assert(!(await act(actor, 'refund', at)).team.allowed)
+})
+test('Commerce blocks redirected checkout and replaces only a confirmed expired session', async (t) => {
+  const { act, provider, latest } = await personal20(t)
+  await act(actor, 'authorize')
+  const id = (await latest()).id
+  provider.url = 'https://checkout.stripe.com.example.org/c/pay/cs_live_fixture'
+  assert(!(await act(reader, 'checkout')).checkout)
+  assert(!(await latest()).session)
+  delete provider.url
+  await act(reader, 'checkout')
+  provider.expired = true
+  await act(actor, 'reconcile')
+  assert.notEqual((await latest()).id, id)
+  assert(!(await latest()).paid)
+})
+test('Commerce sender verification gates mail on owner, domain, sender and freshness without sending', async (t) => {
+  const { send, person } = await rollout19(t)
+  await send(actor, release19(person))
+  const check = { type: 'commercial', action: { kind: 'checkSender' } }
+  const run = (name) =>
+    send(
+      actor,
+      check,
+      now,
+      async (url, opts) => {
+        assert.equal(url, 'https://api.resend.com/domains/' + settings20.RESEND_DOMAIN_ID)
+        assert.equal(opts.method, 'GET')
+        return Response.json({ id: settings20.RESEND_DOMAIN_ID, status: 'verified', name })
+      },
+      settings20,
+    )
+  const mail = mail19(person)
+  const blocked = async (at = now, env = settings20) =>
+    assert.rejects(send(actor, mail, at, undefined, env), /Verify the sender/)
+  await blocked()
+  assert(!(await run('other.example.org')).team.commerce.email.verified)
+  await blocked()
+  const record = await run('example.org')
+  assert(record.team.commerce.email.verified)
+  assert(record.team.rollout.seats.some((x) => x.send))
+  await blocked(now + day)
+  await blocked(now, { ...settings20, WEBUME_MAIL_FROM: 'different@example.org' })
+})
+
+test('Commerce failed refunds remain on hold and duplicate checkout requests create one reservation', async (t) => {
+  const { act, calls, provider, latest, send, state, db } = await personal20(t)
+  await act(actor, 'authorize')
+  const attempts = await Promise.allSettled([act(reader, 'checkout'), act(reader, 'checkout')])
+  assert(attempts.some((r) => r.status === 'fulfilled' && r.value.checkout))
+  assert.equal(calls.filter((x) => x.path === 'checkout/sessions' && x.method === 'POST').length, 1)
+  provider.paid = true
+  await act(actor, 'reconcile')
+  assert((await send(actor, enabled18)).team.allowed)
+  provider.refund = 'failed'
+  const blocked = await act(actor, 'refund')
+  assert(!blocked.team.allowed)
+  assert.equal(blocked.team.commerce.terms[0].status, 'Refund needs review')
+  assert(!(await act(actor, 'reconcile')).team.allowed)
+  assert((await latest()).refundPending)
+  await assert.rejects(act(actor, 'refund'))
+  await assert.rejects(
+    apply(db, actor, 'personal', (await state()).version, { type: 'clear', confirm: 'CLEAR' }),
+    /pending refunds/,
+  )
+})

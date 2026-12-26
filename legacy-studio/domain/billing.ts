@@ -15,7 +15,8 @@ export type Bill = {
   id: string
   plan: Plan
   created: number
-  provider: 'sample' | 'stripe'
+  provider: 'sample' | 'stripe' | 'live'
+  refundPending?: boolean
   cents: number
   uses: number
   paid?: number
@@ -100,12 +101,14 @@ export type BillingCommand = z.infer<typeof billingCommand>
 export const numberOf = (b: Bill) => 'WU-' + b.id.slice(0, 8).toUpperCase()
 export const left = (o: Organization, b: Bill) =>
   b.uses - o.runs.filter((r) => r.bill === b.id).length
-export const held = (b: Bill) => !!(b.voided || b.refunded || b.disputed || b.failedAt)
+export const held = (b: Bill) =>
+  !!(b.voided || b.refunded || b.refundPending || b.disputed || b.failedAt)
 export const freshPayment = (b: Bill, now: number) =>
   b.provider === 'sample' || (!!b.checked && b.checked <= now && b.checked > now - day)
 export function stage(b: Bill, o: Organization, now: number) {
   if (b.voided) return 'Void'
   if (b.disputed) return 'Disputed'
+  if (b.refundPending) return 'Refund pending'
   if (b.refunded) return b.refunded === b.cents ? 'Refunded' : 'Partial refund'
   if (b.failedAt) return 'Check failed'
   if (!b.paid) return 'Open'
@@ -124,7 +127,7 @@ export function nextMonth(time: number) {
   return d.getTime()
 }
 export function activeBill(o: Organization, now: number) {
-  const bills = o.billing?.bills
+  const bills = o.commerce?.terms ?? o.billing?.bills
   const current = bills?.find((b) => !b.voided)
   if (!current) return undefined
   check(current.paid, 'Payment is pending. Ask the owner to settle or void the open invoice.')
@@ -137,7 +140,7 @@ export function activeBill(o: Organization, now: number) {
 }
 export function permitted(o: Organization, bill?: string) {
   if (!bill) return true
-  const b = o.billing?.bills.find((v) => v.id === bill)
+  const b = (o.commerce?.terms ?? o.billing?.bills)?.find((v) => v.id === bill)
   return !!(b?.paid && !held(b))
 }
 export function pendingRenewal(o: Organization, now: number) {
@@ -148,6 +151,7 @@ export function canInvoice(o: Organization, now: number) {
   return !pendingRenewal(o, now) && termAvailable(o, now)
 }
 export function termAvailable(o: Organization, now: number) {
+  if (o.commerce) return false
   const latest = o.billing?.bills.find((b) => !b.voided)
   if (!latest) return true
   if (!latest.paid || latest.disputed || latest.failedAt) return false

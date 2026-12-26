@@ -3,6 +3,7 @@ import { check, type Studio, type Mode } from './studio.ts'
 import type { Actor } from './store.ts'
 import { activeTicketGrant, change, newOrg, type Organization, type Member } from './partners.ts'
 import { localAction, day } from './billing.ts'
+import { commerceCommand, commerceView, rehearse } from './commerce.ts'
 import { betaEligibility } from './beta-eligibility.ts'
 import { norm, inspect } from './licenses.ts'
 
@@ -24,6 +25,7 @@ export const betaRequest = z
     mode: z.enum(['sample', 'personal']),
     org: id.optional(),
     rollout: z.literal(true).optional(),
+    commerce: z.literal(true).optional(),
     as: id.optional(),
     version: z.number().int().nonnegative().optional(),
     cmd: z
@@ -43,12 +45,14 @@ export const betaRequest = z
         z
           .object({
             type: z.literal('sampleBeta'),
+            rehearsal: z.literal(true).optional(),
             plan,
             confirm,
             controlled: z.literal(true).optional(),
           })
           .strict(),
         ...rolloutCommands,
+        commerceCommand,
         z.object({ type: z.literal('acceptBeta'), confirm }).strict(),
         z.object({ type: z.literal('prepareBetaLicense'), confirm }).strict(),
         z.object({ type: z.literal('fundBeta'), confirm }).strict(),
@@ -66,9 +70,12 @@ export type BetaAction = NonNullable<BetaInput['cmd']>
 export type Entry = { id: string; name: string; role: 'owner' | 'reader' | 'reviewer' }
 export const unavailable =
   'This beta invitation is unavailable. Check your account or contact the owner.'
-export const ownTeams = (s: Studio, controlled = false): Entry[] =>
+export const ownTeams = (s: Studio, controlled = false, practice = false): Entry[] =>
   s.organizations
-    .filter((o) => o.beta && (!controlled || o.rollout))
+    .filter(
+      (o) =>
+        o.beta && (!controlled || o.rollout) && (!practice || o.commerce?.account === 'sample'),
+    )
     .map((o) => ({ id: o.id, name: o.name, role: 'owner' }))
 export const sampleOwner: Actor = {
   userId: 'beta-sample',
@@ -112,7 +119,13 @@ function create(
   check(demo === (mode === 'sample'), 'Choose the creation option for this workspace.')
   const team = demo
     ? {
-        name: cmd.controlled ? 'Meridian Packaging' : 'Magnolia Packaging',
+        name: cmd.rehearsal
+          ? cmd.plan === 'pilot'
+            ? 'Juniper Paper'
+            : 'Elm Paper'
+          : cmd.controlled
+            ? 'Meridian Packaging'
+            : 'Magnolia Packaging',
         scope: 'Atlas 40',
         reader: 'lee@example.org',
         reviewer: 'nia@example.org',
@@ -135,6 +148,29 @@ function create(
       payer: o.members.find((m) => m.role === 'reader')!.id,
       invoice: o.billing!.bills[0].id,
     }
+  if (demo && cmd.rehearsal) {
+    check(o.rollout, 'Choose the controlled rehearsal.')
+    for (const m of o.members) {
+      controlSeat(o, { type: 'release', member: m.id, confirm: true }, mode, now)
+      m.betaAccepted = now
+      change(s, o, m, { type: 'join', confirm: true }, sampleActor(m), now, mode)
+    }
+    prepareLicense(s, o, now)
+    controlSeat(o, { type: 'checkPrices' }, mode, now)
+    rehearse(
+      s,
+      o,
+      undefined,
+      disconnected,
+      {
+        kind: 'authorize',
+        invoice: o.rollout.invoice,
+        cents: o.billing!.bills[0].cents,
+        confirm: true,
+      },
+      now,
+    )
+  }
   return o
 }
 function prepareLicense(s: Studio, o: Organization, now: number) {
@@ -271,14 +307,18 @@ function notices(
       const ends = !!bill?.until && bill.until > now && bill.until <= now + 7 * day
       add(
         'bill-' + (bill?.id ?? 'none') + '-' + paymentState + '-' + !!bill?.stop + '-' + ends,
-        paymentState === 'Funded' ? 'Test payment confirmed' : 'Package · ' + paymentState,
+        paymentState === 'Funded'
+          ? o.commerce && o.commerce.account !== 'sample'
+            ? 'Payment confirmed'
+            : 'Test payment confirmed'
+          : 'Package · ' + paymentState,
         paymentState === 'Funded'
           ? bill?.stop
             ? 'Renewal stopped. Access runs to the end of this paid term.'
             : ends
               ? 'This term ends within seven days.'
-              : 'The current test term has uses remaining.'
-          : 'Matching requires a current, verified test payment.',
+              : 'The current term has uses remaining.'
+          : 'Matching requires a current, verified payment.',
       )
       if (m) {
         const results = o.runs.filter((r) => r.reader === m.id && r.score)
@@ -358,6 +398,10 @@ export function betaSession(
     } else {
       check(!m, 'Only the owner can change the beta.')
       switch (cmd.type) {
+        case 'commercial':
+          check(demo, 'Use the authenticated payment service.')
+          rehearse(s, o, m, services, cmd.action, now)
+          break
         case 'release':
         case 'hold':
         case 'sendInvite':
@@ -428,8 +472,11 @@ export function betaSession(
     scope: o.scope,
     role: m?.role ?? ('owner' as const),
     controlled: !!o.rollout,
+    commerce: commerceView(s, o, m, mode, now, services),
+    commercial: !!o.commerce,
     rollout: owner && o.rollout ? rolloutView(o, mode, now, services) : undefined,
     customerPayment:
+      !o.commerce &&
       accepted &&
       m &&
       m.role === 'reader' &&
@@ -477,7 +524,7 @@ export function betaSession(
             !!sampleCase(s) &&
             status.checks[0].ok &&
             status.checks[1].ok,
-          canFund: demo && !o.paused && bill?.state === 'Open' && !bill.renewal,
+          canFund: !o.commerce && demo && !o.paused && bill?.state === 'Open' && !bill.renewal,
           licenseEnd: status.licenseEnd,
         }
       : undefined,

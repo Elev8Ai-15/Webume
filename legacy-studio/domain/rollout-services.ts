@@ -4,12 +4,25 @@ import { check } from './studio.ts'
 import { access, type TestSettings, stripeAction } from './stripe-test.ts'
 import { plans } from './billing.ts'
 import { sweep } from './reconciliation.ts'
-import { pendingSeat, findSeat, mayAttempt, inviteText, type ServiceState } from './rollout.ts'
+import {
+  senderReady,
+  pendingSeat,
+  findSeat,
+  mayAttempt,
+  inviteText,
+  type ServiceState,
+} from './rollout.ts'
 import type { Organization, Member } from './partners.ts'
 import type { BetaAction } from './beta.ts'
 
 export type RolloutSettings = TestSettings & {
   WEBUME_RELEASE_OWNER?: string
+  STRIPE_COMMERCE_KEY?: string
+  WEBUME_LIVE_CHECKOUT?: string
+  WEBUME_LIVE_REFUNDS?: string
+  WEBUME_LIVE_RECONCILE?: string
+  WEBUME_LIVE_BUYERS?: string
+  RESEND_DOMAIN_ID?: string
   WEBUME_RELEASE_ORIGIN?: string
   WEBUME_MAIL_ENABLED?: string
   WEBUME_MAIL_FROM?: string
@@ -47,7 +60,37 @@ export function serviceState(env: RolloutSettings, owner: string): ServiceState 
     /^https:\/\/[a-z0-9.-]+$/.test(env.WEBUME_RELEASE_ORIGIN ?? '') &&
     z.string().email().safeParse(env.WEBUME_MAIL_FROM).success &&
     /^re_[A-Za-z0-9_-]+$/.test(env.RESEND_API_KEY ?? '')
+  const origin = env.WEBUME_RELEASE_ORIGIN
+  const write =
+    authorized &&
+    /^rk_live_[A-Za-z0-9]+$/.test(env.STRIPE_COMMERCE_KEY ?? '') &&
+    env.STRIPE_COMMERCE_KEY !== env.STRIPE_READ_KEY &&
+    /^acct_[A-Za-z0-9]+$/.test(account ?? '')
   return {
+    payments: {
+      account: authorized ? account : undefined,
+      checkout:
+        write &&
+        catalog &&
+        /^https:\/\/[a-z0-9.-]+$/.test(origin ?? '') &&
+        env.WEBUME_LIVE_CHECKOUT === 'enabled',
+      buyers: authorized
+        ? (env.WEBUME_LIVE_BUYERS ?? '')
+            .split(',')
+            .map((x) => x.trim().toLowerCase())
+            .filter((x) => z.string().email().safeParse(x).success)
+        : [],
+      refunds: write && env.WEBUME_LIVE_REFUNDS === 'enabled',
+      monitor: write && env.WEBUME_LIVE_RECONCILE === 'enabled',
+      requireSender: !!env.RESEND_DOMAIN_ID,
+      sender:
+        authorized &&
+        z.string().uuid().safeParse(env.RESEND_DOMAIN_ID).success &&
+        !!env.RESEND_API_KEY &&
+        z.string().email().safeParse(env.WEBUME_MAIL_FROM).success
+          ? env.RESEND_DOMAIN_ID + '/' + env.WEBUME_MAIL_FROM
+          : undefined,
+    },
     mail,
     catalog,
     recipients,
@@ -101,6 +144,7 @@ export async function emailAction(
     }
     d.at = now
   } else {
+    check(senderReady(o, services, now), 'Verify the sender domain in Payments first.')
     pendingSeat(o, m.id, now)
     check(
       mayAttempt(d, now),
@@ -259,7 +303,8 @@ export async function customerCheckout(
   const r = o.rollout,
     b = o.billing?.bills.find((b) => !b.voided)
   check(
-    r &&
+    !o.commerce &&
+      r &&
       m?.joined &&
       m.role === 'reader' &&
       m.betaAccepted &&
