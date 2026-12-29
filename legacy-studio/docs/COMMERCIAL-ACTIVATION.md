@@ -33,6 +33,8 @@ A domain ID enables the verification gate for invitation sends. Commercial teams
 
 ## First paid term
 
+When a team originates in [Customer onboarding](CUSTOMER-ONBOARDING.md), open that exact team in Customer rollout. The owner’s approval already created its two held seats and reserved its plan. Do not create a duplicate team or use the original test checkout.
+
 1. Qualify the independent reviewer for the agreed scope. Review and license owner cases with enough matching uses. Check that license duration covers the proposed term. Renew case permissions separately from billing.
 2. Open **Payments** for this team. Confirm the named buyer, amount and interval. Owner authorization permanently closes the single unused test invoice. Teams with earlier checkout sessions, paid invoices, match history or renewal proposals need a fresh team. No test payment is converted to cash.
 3. The signed-in, approved buyer opens Payments from Private beta, reviews the price and continues to hosted Stripe checkout. The app sends the plan price, quantity, team return URL and an internal term reference. Card entry stays on Stripe.

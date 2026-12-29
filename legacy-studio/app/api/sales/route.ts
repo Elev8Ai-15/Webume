@@ -5,7 +5,7 @@ import { getChatGPTUser } from '../../chatgpt-auth'
 import { Conflict } from '@/domain/store'
 import { Problem } from '@/domain/studio'
 import { sales } from '@/domain/sales-store'
-import type { TestSettings } from '@/domain/stripe-test'
+import type { RolloutSettings } from '@/domain/rollout-services'
 export const dynamic = 'force-dynamic'
 export async function POST(req: Request) {
   try {
@@ -13,7 +13,7 @@ export async function POST(req: Request) {
     if (!actor) return send({ message: 'Sign in to access your plan selection.' }, 401)
     const body = await readAction(req, 'sales')
     if (!env.DB) return send({ message: 'Storage unavailable.' }, 503)
-    return send(await sales(env.DB, actor, body, env as Cloudflare.Env & TestSettings))
+    return send(await sales(env.DB, actor, body, env as Cloudflare.Env & RolloutSettings))
   } catch (e) {
     if (e instanceof RequestProblem) return send({ message: e.message }, e.status)
     if (e instanceof Conflict)

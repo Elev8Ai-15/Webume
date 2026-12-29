@@ -44,6 +44,7 @@ export function activation(
   now: number,
   demo: boolean,
 ): Guide | undefined {
+  if (o.rollout?.intake) return
   const sale = s.sales?.leads.find((l) => l.org === o.id && l.status === 'Approved')
   if (!sale?.scope || !sale.reader || !sale.bill) return
   const scope = sale.scope

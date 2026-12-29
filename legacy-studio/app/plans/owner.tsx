@@ -7,21 +7,24 @@ import { plans } from '@/domain/billing'
 import { currency, csv, Ask, date } from '../shared'
 import type { Send } from './desk'
 import { planText } from './buyer'
+import { Acquisition } from './acquisition'
 
 type View = Extract<SalesView, { kind: 'owner' }>
 type Row = View['rows'][number]
 function Campaigns({ view, send }: { view: View; send: Send }) {
   const [copied, copy] = useState('')
+  const [tourCopied, setTour] = useState('')
   const [source, pick] = useState<string>('Direct')
   const existing = view.offers.some((x) => x.source === source)
   return (
-    <section className="panel pad stack">
+    <section id="campaign-links" className="panel pad stack">
       <h2>
         <KeyRound /> Private links
       </h2>
       <p>
         Choose how you plan to share the offer. Only signed-in people who already have site access
-        can use it. This site is currently owner-only.
+        can save a request. Sharing a link never grants site access. Use the demo link for
+        controlled onboarding or the original link for a test invoice.
       </p>
       <form
         onSubmit={(e) => {
@@ -65,12 +68,41 @@ function Campaigns({ view, send }: { view: View; send: Send }) {
       </form>
       {view.offers.map((x) => {
         const link = location.origin + '/plans#offer=' + x.id
+        const tour = location.origin + '/discover#offer=' + x.id
         return (
           <div key={x.id} className="sale-inset stack">
             <b>
               {x.source} · {x.host}
             </b>
             <small>Expires {new Date(x.expires).toLocaleString()}</small>
+            <label>
+              Customer demo
+              <input
+                aria-label={x.source + ' demo link'}
+                readOnly
+                value={tour}
+                onFocus={(e) => e.target.select()}
+              />
+            </label>
+            <button
+              className="link"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(tour)
+                  setTour(x.id)
+                } catch {
+                  setTour('manual' + x.id)
+                }
+              }}
+            >
+              <Copy size={16} />
+              {tourCopied === x.id
+                ? 'Demo link copied'
+                : tourCopied === 'manual' + x.id
+                  ? 'Select the demo link to copy it'
+                  : 'Copy demo link'}
+            </button>
+            <small>Original test offer</small>
             <input
               aria-label={x.source + ' link'}
               readOnly
@@ -157,7 +189,7 @@ function Metrics({ view }: { view: View }) {
     <section className="panel pad stack sales-metrics">
       <div className="line">
         <h2>
-          <BarChart3 /> Customer conversion
+          <BarChart3 /> Test offer conversion
         </h2>
         <button className="link" onClick={exportRows}>
           <Download /> Export summary
@@ -181,10 +213,10 @@ function Metrics({ view }: { view: View }) {
         </div>
       </div>
       <small>
-        Counts start when someone saves a plan. Funding counts the first invoice once, excluding
-        holds, disputes and refunds. First use means a matched ticket on that invoice. Reviewed
-        teams have at least one grade. Confirmed teams have at least one answer judged correct with
-        a material clue.
+        Only original test offers appear here. Counts start when someone saves a plan. Funding
+        counts the first invoice once, excluding holds, disputes and refunds. First use means a
+        matched ticket on that invoice. Reviewed teams have at least one grade. Confirmed teams have
+        at least one answer judged correct with a material clue.
       </small>
       <details>
         <summary>Compare channels and plans</summary>
@@ -255,6 +287,16 @@ function Review({ row: r, demo, send }: { row: Row; demo: boolean; send: Send })
         </span>
       )}
       <b>{planText(r.plan)}</b>
+      {r.entry && (
+        <small>
+          Customer demo ·{' '}
+          {r.entry === 'retail'
+            ? 'Retail case completed'
+            : r.entry === 'packaging'
+              ? 'Packaging case completed'
+              : 'Went directly to plans'}
+        </small>
+      )}
       {r.goal && (
         <p>
           {r.scope} · {r.goal}
@@ -270,6 +312,7 @@ function Review({ row: r, demo, send }: { row: Row; demo: boolean; send: Send })
               send({
                 type: 'approve',
                 id: r.id,
+                ...(r.entry ? { controlled: true as const } : {}),
                 confirm: true,
                 ...(demo ? {} : { reviewer: String(f.get('reviewer')) }),
               })
@@ -286,7 +329,9 @@ function Review({ row: r, demo, send }: { row: Row; demo: boolean; send: Send })
           <label>
             Review decision
             <select value={decision} onChange={(e) => choose(e.target.value)}>
-              <option value="approve">Approve and prepare test invoice</option>
+              <option value="approve">
+                {r.entry ? 'Approve controlled onboarding' : 'Approve and prepare test invoice'}
+              </option>
               <option value="revise">Ask for changes</option>
               <option value="decline">Decline request</option>
             </select>
@@ -301,11 +346,20 @@ function Review({ row: r, demo, send }: { row: Row; demo: boolean; send: Send })
               )}
               <label key="confirm" className="check">
                 <input required type="checkbox" />
-                Create this team, its {demo
-                  ? 'fictional seats'
-                  : 'reader and reviewer invitations'}{' '}
-                and one {currency(plans[r.plan].cents)} test invoice. The buyer may use test
-                checkout. No payment will be taken now.
+                {r.entry ? (
+                  demo ? (
+                    'Prepare this fictional team with a reviewer, licensed case and simulated checkout.'
+                  ) : (
+                    'Create this team with both invitations on hold. Release and payment authorization are separate steps. No charge or email will be sent.'
+                  )
+                ) : (
+                  <>
+                    Create this team, its{' '}
+                    {demo ? 'fictional seats' : 'reader and reviewer invitations'} and one{' '}
+                    {currency(plans[r.plan].cents)} test invoice. The buyer may use test checkout.
+                    No payment will be taken now.
+                  </>
+                )}
               </label>
             </>
           ) : (
@@ -316,14 +370,48 @@ function Review({ row: r, demo, send }: { row: Row; demo: boolean; send: Send })
           )}
           <button className="btn">
             {decision === 'approve'
-              ? 'Approve and create invoice'
+              ? r.entry
+                ? 'Approve and prepare team'
+                : 'Approve and create invoice'
               : decision === 'revise'
                 ? 'Request changes'
                 : 'Decline request'}
           </button>
         </form>
       )}
-      {r.order && (
+      {r.order?.onboarding && (
+        <div className="sale-inset stack">
+          <b>{r.order.ready ? 'Matching open' : r.order.state}</b>
+          <small>
+            {r.order.onboarding.removed
+              ? 'Membership removed'
+              : r.order.joined
+                ? 'Reader joined'
+                : r.order.invite
+                  ? 'Waiting for reader acceptance'
+                  : r.order.onboarding.released
+                    ? 'Invitation expired'
+                    : 'Invitations on hold'}
+          </small>
+          <div className="actions">
+            <a className="link" href={'/rollout' + base}>
+              Customer rollout
+            </a>
+            <a className="link" href={'/beta' + base}>
+              Check team
+            </a>
+            <a className="btn" href={'/commerce' + base}>
+              {demo ? 'Open payment rehearsal' : 'Open payments'}
+            </a>
+            {demo && (
+              <a className="link" href="/discover?mode=sample">
+                Return as customer
+              </a>
+            )}
+          </div>
+        </div>
+      )}
+      {r.order && !r.order.onboarding && (
         <>
           <div className="line">
             <span>
@@ -370,11 +458,13 @@ export function Owner({
   demo,
   send,
   mine,
+  readiness,
 }: {
   view: View
   demo: boolean
   send: Send
   mine: SalesSnapshot['mine']
+  readiness: SalesSnapshot['readiness']
 }) {
   const [filter, select] = useState('All')
   const rows = view.rows
@@ -386,7 +476,7 @@ export function Owner({
     <>
       <div className="sale-head">
         <span className="eyebrow">
-          {demo ? 'Fictional customers' : 'Private studio'} · Test mode
+          {demo ? 'Fictional customers · Sample' : 'Private studio · Owner'}
         </span>
         <h1>
           Sales <em>desk</em>
@@ -407,6 +497,7 @@ export function Owner({
           Try guided activation
         </a>
       )}
+      <Acquisition data={view.acquisition} demo={demo} flags={readiness} />
       <Metrics view={view} />
       <div className="sale-columns">
         <section className="panel pad stack">

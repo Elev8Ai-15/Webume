@@ -151,7 +151,7 @@ export function canInvoice(o: Organization, now: number) {
   return !pendingRenewal(o, now) && termAvailable(o, now)
 }
 export function termAvailable(o: Organization, now: number) {
-  if (o.commerce) return false
+  if (o.commerce || o.rollout?.intake) return false
   const latest = o.billing?.bills.find((b) => !b.voided)
   if (!latest) return true
   if (!latest.paid || latest.disputed || latest.failedAt) return false
@@ -192,6 +192,7 @@ export function recordDistribution(o: Organization, run: string, ref: string, no
   book(o, now, 'Test distribution · ' + numberOf(b) + ' · ' + r.ticket)
 }
 export function localAction(o: Organization, a: BillingCommand, mode: Mode, now: number) {
+  check(!o.rollout?.intake, 'Manage this request in Payments.')
   const account = (o.billing ??= { bills: [], distributions: [] })
   const bills = account.bills
   if (a.type === 'automatic') {
@@ -430,6 +431,6 @@ export function report(s: Studio, o: Organization, now: number) {
   }
 }
 export function portfolio(s: Studio, now: number) {
-  return s.organizations.map((o) => report(s, o, now))
+  return s.organizations.filter((o) => !o.rollout?.intake).map((o) => report(s, o, now))
 }
 export type Report = ReturnType<typeof report>

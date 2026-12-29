@@ -1,0 +1,472 @@
+.dc {
+  --edge: #394657;
+  --dim: #bbc9d9;
+}
+.dc-wrap {
+  width: min(88%, 1160px);
+  margin-inline: auto;
+}
+.dc-menu,
+.dc-line,
+.dc-consent,
+.dc-title,
+.dc-switch,
+.dc-caption,
+.dc-foot {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+.dc-line,
+.dc-consent,
+.dc-title,
+.dc-foot {
+  justify-content: space-between;
+}
+.dc-menu {
+  gap: clamp(18px, 3vw, 42px);
+}
+.dc .dc-menu button {
+  color: var(--fg);
+}
+.dc .dc-menu button:hover {
+  color: var(--gold);
+}
+.dc header {
+  background: #07111efa;
+}
+.dc .top {
+  height: 76px;
+}
+.dc .dc-menu .btn {
+  min-height: 40px;
+  padding: 10px 18px;
+}
+.dc .dc-hero {
+  background:
+    linear-gradient(90deg, #071221ee 0%, #081425c9 32%, #08142530 71%, #08142522),
+    linear-gradient(0deg, #08111fe8, transparent 55%),
+    url('/summit.png') center 55% / cover;
+  padding: clamp(56px, 6.9vw, 108px) 0 clamp(64px, 8vw, 122px);
+}
+.dc-caption {
+  letter-spacing: 0.15em;
+  font-weight: 700;
+  color: var(--gold);
+  font-size: 0.875rem;
+  text-transform: uppercase;
+  gap: 10px;
+}
+.dc-hero h1 {
+  font-size: clamp(3.1rem, 5.75vw, 5.35rem);
+  max-width: 14.4ch;
+  line-height: 1.015;
+  letter-spacing: -0.057em;
+  margin: 22px 0;
+  text-wrap: balance;
+}
+.dc-hero p {
+  max-width: 50ch;
+  color: #e0e8f4;
+  font-size: clamp(1.03rem, 1.4vw, 1.23rem);
+  text-wrap: pretty;
+  line-height: 1.56;
+}
+.dc-hero .actions {
+  margin-top: 30px;
+  gap: 28px;
+}
+.dc .btn {
+  border-radius: 8px;
+}
+.dc-hero .btn {
+  font-size: 1rem;
+  padding: 16px 26px;
+}
+.dc .link {
+  min-height: 42px;
+}
+.dc h2 {
+  font-size: clamp(2rem, 3.7vw, 3.35rem);
+  letter-spacing: -0.046em;
+  text-wrap: balance;
+}
+.dc-title h2 {
+  margin-top: 12px;
+}
+.dc-title {
+  align-items: end;
+  margin-bottom: 32px;
+  flex-wrap: wrap;
+}
+.dc-title p {
+  max-width: 44ch;
+  margin: 0;
+}
+.dc-lab,
+.dc-pricing {
+  padding: clamp(46px, 6.2vw, 92px) 0;
+  outline: none;
+}
+.dc-switch {
+  gap: 4px;
+  background: #0d1b2c;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  padding: 4px;
+}
+.dc-switch button {
+  font-weight: 600;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-size: 0.97rem;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--dim);
+}
+.dc-switch button[aria-pressed='true'] {
+  background: #28384d;
+  color: var(--gold);
+}
+.dc-switch svg,
+.dc-restart svg,
+.dc-caption svg,
+.dc-result svg {
+  width: 18px;
+  height: 18px;
+}
+.dc-case,
+.dc-plans,
+.dc-faq {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.dc-case {
+  border: 1px solid var(--edge);
+  background: #0c1727;
+  border-radius: 20px;
+  overflow: hidden;
+}
+.dc-case > div,
+.dc-plans button {
+  padding: clamp(24px, 3vw, 47px);
+}
+.dc-story {
+  background: radial-gradient(ellipse at 6% 0%, #233449, #111f32 80%);
+  border-right: 1px solid var(--edge);
+}
+.dc-progress {
+  display: flex;
+  gap: clamp(12px, 2vw, 30px);
+  margin-bottom: 32px;
+}
+.dc-progress span {
+  flex: 1;
+  border-top: 2px solid #5f6a77;
+  color: var(--dim);
+  padding-top: 9px;
+  font-size: 0.9rem;
+}
+.dc-progress [aria-current] {
+  color: var(--gold);
+  border-color: var(--gold);
+}
+.dc-case h3 {
+  font-size: clamp(1.55rem, 2.2vw, 2.1rem);
+  text-wrap: balance;
+}
+.dc-case p {
+  color: #d2ddec;
+  font-size: 1.06rem;
+  line-height: 1.6;
+  margin: 18px 0;
+}
+.dc-case small,
+.dc-plans small {
+  color: var(--dim);
+}
+.dc-case figure {
+  margin: 26px 0 0;
+  border-left: 2px solid var(--gold);
+  padding-left: 21px;
+}
+.dc-case blockquote {
+  margin: 0;
+  color: #f6ddb5;
+  font: italic 1.36rem/1.43 var(--serif);
+}
+.dc-case figcaption {
+  font-size: 0.9rem;
+  margin-top: 14px;
+  color: var(--dim);
+}
+.dc-decision .dc-caption {
+  margin-bottom: 12px;
+}
+.dc-choices {
+  display: grid;
+  gap: 10px;
+  margin-top: 23px;
+}
+.dc-choices button {
+  border: 1px solid #374a60;
+  padding: 16px 18px;
+  border-radius: 10px;
+  background: #132136;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  text-align: left;
+  gap: 14px;
+  min-height: 58px;
+}
+.dc-choices button:hover,
+.dc-plans button:hover {
+  border-color: #b29b75;
+  color: var(--fg);
+}
+.dc-choices i,
+.dc-plans i {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid #748598;
+}
+.dc-choices button:hover i {
+  box-shadow: inset 0 0 0 4px #132136;
+  background: var(--gold);
+}
+.dc-result {
+  margin: 15px 0;
+}
+.dc-result > div {
+  display: grid;
+  gap: 6px;
+  border-top: 1px solid var(--edge);
+  padding: 13px 0;
+}
+.dc-result svg {
+  color: #a9dfd4;
+}
+.dc-decision .actions,
+.dc-restart {
+  margin-top: 18px;
+}
+.dc .dc-restart {
+  color: var(--dim);
+}
+.dc-boundary {
+  display: flex;
+  align-items: start;
+  gap: 20px;
+  padding: 34px 0;
+  border-block: 1px solid var(--line);
+}
+.dc-boundary svg {
+  width: 32px;
+  height: 32px;
+  color: var(--gold);
+}
+.dc-boundary b {
+  font: 1.45rem/1.16 var(--serif);
+  letter-spacing: -0.02em;
+}
+.dc-boundary p {
+  max-width: 84ch;
+  margin: 0.54rem 0 0;
+}
+.dc-plans {
+  gap: 18px;
+}
+.dc-plans button {
+  display: grid;
+  gap: 9px;
+  text-align: left;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  align-content: start;
+}
+.dc-plans button[aria-pressed='true'] {
+  border-color: var(--gold);
+  background: linear-gradient(125deg, #22334a, #122036);
+}
+.dc-plans .dc-line strong {
+  font: 1.7rem var(--serif);
+}
+.dc-plans i {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+}
+.dc-plans [aria-pressed='true'] i {
+  background: var(--gold);
+  color: var(--ink);
+  border-color: var(--gold);
+}
+.dc-plans i svg {
+  width: 18px;
+  stroke-width: 2.4px;
+}
+.dc-cost {
+  font: clamp(2.75rem, 4.2vw, 3.8rem) var(--serif);
+  color: var(--gold);
+  margin: 10px 0;
+}
+.dc-cost small {
+  font: 400 1rem DM;
+  display: inline-block;
+}
+.dc-consent {
+  margin-top: 24px;
+  flex-wrap: wrap;
+}
+.dc-consent p,
+.dc-consent label {
+  max-width: 66ch;
+  overflow-wrap: anywhere;
+}
+.dc-consent label {
+  display: flex;
+  gap: 12px;
+  align-items: start;
+  color: var(--fg);
+  font-size: 1rem;
+}
+.dc-consent input {
+  margin-top: 4px;
+}
+.dc-consent small {
+  margin-top: 4px;
+}
+.dc-consent .btn {
+  flex: none;
+}
+.dc-faq {
+  border-top: 1px solid var(--line);
+  padding: 60px 0;
+  gap: 26px;
+}
+.dc-faq summary {
+  cursor: pointer;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.dc-faq details {
+  border-bottom: 1px solid var(--line);
+  padding: 18px 0;
+}
+.dc-foot {
+  border-top: 1px solid var(--line);
+  padding: 26px 0 50px;
+  color: var(--dim);
+  font-size: 0.94rem;
+  flex-wrap: wrap;
+}
+.dc-note,
+.dc .sale-note {
+  margin-top: 22px;
+  padding: 20px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--panel);
+}
+.dc .sales fieldset {
+  margin-top: 20px;
+}
+@media (max-width: 810px) {
+  .dc-hero h1 {
+    font-size: clamp(2.85rem, 8vw, 4rem);
+  }
+  .dc-case,
+  .dc-faq {
+    grid-template-columns: 1fr;
+  }
+  .dc-story {
+    border: 0;
+    border-bottom: 1px solid var(--edge);
+  }
+  .dc-title {
+    align-items: start;
+    gap: 24px;
+  }
+  .dc-title p {
+    max-width: 62ch;
+  }
+  .dc-foot {
+    gap: 14px;
+  }
+}
+@media (max-width: 620px) {
+  .dc-wrap {
+    width: 90%;
+  }
+  .dc .dc-hero {
+    background-position: 62% 50%;
+    padding: 52px 0;
+  }
+  .dc .dc-hero p {
+    text-shadow: 0 2px 8px #07111f;
+  }
+  .dc .dc-hero .actions {
+    gap: 17px;
+  }
+  .dc .dc-hero .btn {
+    padding: 14px 17px;
+  }
+  .dc .brand {
+    font-size: 1.42rem;
+    gap: 5px;
+  }
+  .dc .p-logo {
+    width: 30px;
+    height: 30px;
+  }
+  .dc .top {
+    height: 67px;
+    gap: 4px;
+  }
+  .dc .dc-hide {
+    display: none;
+  }
+  .dc .dc-menu {
+    gap: 12px;
+  }
+  .dc .dc-menu .btn {
+    font-size: 0.875rem;
+    padding: 8px 11px;
+  }
+  .dc-plans {
+    grid-template-columns: 1fr;
+  }
+  .dc-plans button {
+    padding: 22px;
+  }
+  .dc-cost {
+    margin: 0;
+  }
+  .dc-case > div {
+    padding: 23px 19px;
+  }
+  .dc-switch {
+    width: 100%;
+  }
+  .dc-switch button {
+    flex: 1;
+    justify-content: center;
+    padding-inline: 7px;
+  }
+  .dc-boundary {
+    gap: 14px;
+  }
+  .dc-faq {
+    padding: 36px 0;
+  }
+  .dc-consent .btn {
+    width: 100%;
+  }
+}

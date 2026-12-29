@@ -226,6 +226,7 @@ export async function stripeAction(
   buyerRequest?: string | { renewal: true } | { beta: true },
 ) {
   const enabled = access(env, userId)
+  check(!o.rollout?.intake, 'Use the Payment desk for this request.')
   check(enabled.checkout && 'id' in a, 'Stripe test checkout is not connected for this owner.')
   const api = stripeClient(env, request)
   const bills = o.billing?.bills ?? []

@@ -1,5 +1,7 @@
 # Customer plans and the Sales desk
 
+This guide covers the original test offer. For the demo link, controlled invitations, commercial payment path and separate reporting, follow [Customer onboarding](CUSTOMER-ONBOARDING.md).
+
 ## Rehearse both sides
 
 1. Choose **Sample → Customer plans** or open `/plans?mode=sample`. Morgan represents a service team referred by a partner. Select **Reveal the specialist’s clue** to explore the fictional carton case.

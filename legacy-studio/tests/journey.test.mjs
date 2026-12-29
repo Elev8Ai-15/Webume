@@ -95,6 +95,7 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   const Room = (await import('../app/interview/room.tsx')).default
   const Beta = (await import('../app/beta/desk.tsx')).default
   const Payments = (await import('../app/commerce/payments.tsx')).default
+  const Discover = (await import('../app/discover/discover.tsx')).default
   const Executive = (await import('../app/executive/desk.tsx')).default
   const Renewals = (await import('../app/renewals/desk.tsx')).default
   const Retention = (await import('../app/retention/desk.tsx')).default
@@ -125,6 +126,7 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
     '/': Home,
     '/beta': Beta,
     '/commerce': Payments,
+    '/discover': Discover,
     '/rollout': () => React.createElement(Beta, { rollout: true }),
     '/executive': Executive,
     '/renewals': Renewals,
@@ -1635,6 +1637,113 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   assert(btn('Full refund'))
   await mount('/commerce?mode=personal')
   has('Start with a named buyer')
+  actor = 'acquisition-tour'
+  await mount('/discover?mode=sample')
+  has('Keep what your best people')
+  await click('Try a case')
+  await click('A carton went missing')
+  has('same transfer number')
+  await click('A transfer was recorded twice')
+  has('The clue changed your answer')
+  await click('Try the other case')
+  await click('The carton stock changed')
+  await click(/^The carton stock changed/)
+  has('Your first instinct held up')
+  await click('Compare plans')
+  await click(/^Team.*900/)
+  await check()
+  await click('Save Team plan')
+  has('Tell us about your team')
+  await check()
+  await click('Submit request')
+  has('Sent for review')
+  await mount('/plans?mode=sample&desk=owner')
+  has('Packaging case completed')
+  await check()
+  await click('Approve and prepare team')
+  has('Open payment rehearsal')
+  const pay21 = all('a')
+    .find((x) => text(x) === 'Open payment rehearsal')
+    .getAttribute('href')
+  await mount(pay21)
+  has('Oak & Pine Packaging')
+  await click('Open sample checkout')
+  await click('Simulate confirmed payment')
+  await click('Enable matching')
+  await mount('/discover?mode=sample')
+  has('You can now compare a closed case')
+  await mount('/plans?mode=sample&desk=owner')
+  has('Matching open')
+  await click('Export onboarding')
+  const results21 = await read('Webume-onboarding.csv')
+  assert(
+    results21.includes('Packaging') &&
+      results21.includes('900') &&
+      !results21.includes('@') &&
+      !results21.includes('Oak & Pine'),
+  )
+  actor = 'acquisition-host'
+  await mount('/plans')
+  has('Launch settings')
+  await click('Create a demo link')
+  assert.equal(document.activeElement, field('Studio name shown to buyers'))
+  await set('Studio name shown to buyers', 'Rivers & Company')
+  await click('Create private link')
+  const link21 = field('Direct demo link').value
+  assert(link21.includes('/discover#offer='))
+  actor = 'acquisition-buyer'
+  await mount(link21)
+  has('Rivers & Company')
+  await check()
+  await click('Save Pilot plan')
+  const saved21 = w.location.pathname + w.location.search
+  assert(saved21.startsWith('/discover?request='))
+  await mount(saved21)
+  await set('Your name', 'Rae Lee')
+  await click('Replay demo')
+  await click('A carton went missing')
+  await click('A transfer was recorded twice')
+  await click('Return to request')
+  assert.equal(field('Your name').value, 'Rae Lee')
+  assert(!btn('Save Pilot plan'))
+  await fill({
+    'Your name': 'Rae Lee',
+    Organization: 'City Store',
+    'Process or equipment': 'Cycle count',
+    'What do you want to learn': 'Understand the count difference at handoff.',
+  })
+  await check()
+  await click('Submit request')
+  await mount(saved21)
+  has('Sent for review')
+  actor = 'acquisition-host'
+  await mount('/plans')
+  await set('Independent reviewer email', 'acq-review@example.org')
+  await check()
+  await click('Approve and prepare team')
+  has('Invitations on hold')
+  const rollout21 = all('a')
+    .find((x) => text(x) === 'Customer rollout')
+    .getAttribute('href')
+  actor = 'acquisition-buyer'
+  await mount(saved21)
+  has('The owner will release your invitation')
+  assert(!all('a').some((x) => text(x) === 'Review reader invitation'))
+  actor = 'acquisition-host'
+  await mount(rollout21)
+  await click('Release reader invitation')
+  actor = 'acquisition-buyer'
+  await mount(saved21)
+  await mount(
+    all('a')
+      .find((x) => text(x) === 'Review reader invitation')
+      .getAttribute('href'),
+  )
+  await check()
+  await click('Accept reader invitation')
+  await mount(saved21)
+  has('The owner is checking the reviewer')
+  assert(!btn('Prepare test checkout'))
   console.log(
     'Total labels',
     buttons.size,

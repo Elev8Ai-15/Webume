@@ -29,6 +29,7 @@ export type Delivery = {
   sender?: string
 }
 export type Rollout = {
+  intake?: true
   payer: string
   invoice: string
   sender?: { ok: boolean; at: number; source: string }
@@ -88,7 +89,8 @@ export function controlSeat(o: Organization, cmd: Command, mode: Mode, now: numb
   if (cmd.type === 'assignPayer') {
     const bill = o.billing?.bills.find((b) => b.id === r.invoice)
     check(
-      m.role === 'reader' &&
+      !r.intake &&
+        m.role === 'reader' &&
         m.joined &&
         r.payer !== m.id &&
         bill &&
@@ -150,7 +152,7 @@ export function inviteText(o: Organization, m: Member, origin: string) {
 export function senderReady(o: Organization, services: ServiceState, now: number) {
   const source = services.payments?.sender
   const verified = o.rollout?.sender
-  if (!o.commerce && !services.payments?.requireSender) return true
+  if (!o.commerce && !o.rollout?.intake && !services.payments?.requireSender) return true
   return !!(
     source &&
     verified?.ok &&
@@ -189,6 +191,7 @@ export function rolloutView(o: Organization, mode: Mode, now: number, services: 
         state: m.joined ? 'Joined' : !pending ? 'Expired' : m.releasedAt ? 'Released' : 'Held',
         payer: m.id === r.payer,
         assignable:
+          !r.intake &&
           !o.paused &&
           !!m.joined &&
           m.role === 'reader' &&

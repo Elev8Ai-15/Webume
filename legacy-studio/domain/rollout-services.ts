@@ -305,6 +305,7 @@ export async function customerCheckout(
   check(
     !o.commerce &&
       r &&
+      !r.intake &&
       m?.joined &&
       m.role === 'reader' &&
       m.betaAccepted &&

@@ -396,3 +396,20 @@
     gap: 16px;
   }
 }
+.sale-accessible {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.ac-setting {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.sales #campaign-links {
+  scroll-margin-top: 1.5rem;
+}
+.sales .sale-table table {
+  white-space: nowrap;
+}

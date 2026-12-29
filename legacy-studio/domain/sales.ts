@@ -11,6 +11,9 @@ import {
   type Plan,
 } from './billing.ts'
 import { prepare } from './revenue.ts'
+import { prepareTour } from './beta.ts'
+import { betaEligibility } from './beta-eligibility.ts'
+import { paymentLabel } from './commerce.ts'
 import { change, type Organization } from './partners.ts'
 import { check, type Studio, type Mode } from './studio.ts'
 import type { Actor } from './store.ts'
@@ -18,6 +21,8 @@ import { setup } from './operations.ts'
 
 export const channels = ['Direct', 'Referral', 'Event', 'Partner'] as const
 const channel = z.enum(channels)
+// Attribution is optional and has no authority over the verified payment or channel.
+const entry = z.enum(['plans', 'retail', 'packaging'])
 const id = z.string().uuid()
 const plan = z.enum(['pilot', 'team'])
 const confirm = z.literal(true)
@@ -26,7 +31,7 @@ const cmd = z.discriminatedUnion('type', [
   z.object({ type: z.literal('startGuide'), confirm }).strict(),
   z.object({ type: z.literal('open'), host: field(2, 80), source: channel, confirm }).strict(),
   z.object({ type: z.literal('close'), id, confirm }).strict(),
-  z.object({ type: z.literal('choose'), plan, confirm }).strict(),
+  z.object({ type: z.literal('choose'), plan, entry: entry.optional(), confirm }).strict(),
   z
     .object({
       type: z.literal('submit'),
@@ -50,6 +55,7 @@ const cmd = z.discriminatedUnion('type', [
   z
     .object({
       type: z.literal('approve'),
+      controlled: z.literal(true).optional(),
       id,
       reviewer: z.string().trim().email().toLowerCase().max(200).optional(),
       confirm,
@@ -60,7 +66,7 @@ const cmd = z.discriminatedUnion('type', [
 export const salesRequest = z
   .object({
     mode: z.enum(['personal', 'sample']),
-    buyer: z.enum(['service', 'retail']).optional(),
+    buyer: z.enum(['service', 'retail', 'tour']).optional(),
     code: id.optional(),
     request: id.optional(),
     version: z.number().int().nonnegative().optional(),
@@ -77,6 +83,7 @@ type Lead = {
   email?: string
   source: Offer['source']
   plan: Plan
+  entry?: z.infer<typeof entry>
   started: number
   submitted?: number
   updated: number
@@ -97,9 +104,9 @@ export const sampleBuyer = (buyer: NonNullable<SalesInput['buyer']>): Visitor =>
   actor: {
     userId: 'sample-sales-' + buyer,
     email: buyer + '@example.org',
-    fullName: buyer === 'service' ? 'Morgan Lee' : 'Alex Rivers',
+    fullName: buyer === 'tour' ? 'Jordan Lane' : buyer === 'service' ? 'Morgan Lee' : 'Alex Rivers',
   },
-  source: buyer === 'service' ? 'Referral' : 'Event',
+  source: buyer === 'tour' ? 'Direct' : buyer === 'service' ? 'Referral' : 'Event',
 })
 export function myLead(s: Studio, v: Visitor) {
   const l = s.sales?.leads.find(
@@ -132,6 +139,7 @@ export function billingTarget(
   const l = myLead(s, v)
   check(l?.status === 'Approved', 'A reviewed request is required.')
   const { o, member, current, original } = provisioned(s, l)
+  check(!l.entry && !o.rollout, 'Open the Payment desk for this team.')
   check(
     !o.paused &&
       member.joined &&
@@ -253,23 +261,31 @@ export function salesChange(
       return
     }
     check(demo ? !a.reviewer : !!a.reviewer, 'Choose an independent reviewer.')
-    const o = prepare(
-      s,
-      mode,
-      undefined,
-      {
-        type: 'onboard',
-        name: l.company,
-        scope: l.scope,
-        plan: l.plan,
-        confirm: true,
-        ...(demo ? {} : { reader: l.email, reviewer: a.reviewer }),
-      },
-      now,
-      owner,
-    )!
+    check(!!l.entry === !!a.controlled, 'Confirm the correct onboarding path.')
+    const o =
+      demo && l.entry
+        ? prepareTour(s, l.plan, l.company, l.email, now)
+        : prepare(
+            s,
+            mode,
+            undefined,
+            {
+              type: 'onboard',
+              name: l.company,
+              scope: l.scope,
+              plan: l.plan,
+              confirm: true,
+              ...(demo ? {} : { reader: l.email, reviewer: a.reviewer }),
+            },
+            now,
+            owner,
+          )!
     const reader = o.members.find((m) => m.role === 'reader')!
     if (!demo) reader.reservedFor = l.account
+    if (l.entry) {
+      o.beta ??= { created: now, enabled: false }
+      o.rollout = { ...o.rollout, payer: reader.id, invoice: o.billing!.bills[0].id, intake: true }
+    }
     l.org = o.id
     l.bill = o.billing!.bills[0].id
     l.reader = reader.id
@@ -289,7 +305,12 @@ export function salesChange(
       'A selection already exists for this account. Open My requests.',
     )
     check(book.leads.length < 80, 'This pilot has reached its prospect limit.')
+    check(
+      !demo || !!a.entry === (v.actor.userId === sampleBuyer('tour').actor.userId),
+      'Use the appropriate sample buyer.',
+    )
     book.leads.unshift({
+      entry: a.entry,
       id: uid(),
       host: v.host,
       source: v.source,
@@ -305,10 +326,11 @@ export function salesChange(
   check(l && (demo || v.request === l.id), 'Use your saved request.')
   if (a.type === 'withdraw') {
     check(l.status !== 'Approved', 'Manage approved accounts with the owner.')
-    const { id, source, plan, started, submitted } = l
+    const { id, source, plan, started, submitted, entry } = l
     book.leads[book.leads.indexOf(l)] = {
       id,
       host: '',
+      entry,
       source,
       plan,
       started,
@@ -323,6 +345,7 @@ export function salesChange(
       l.status === 'Saved' || l.status === 'Changes requested',
       'This request is already in review or closed.',
     )
+    check(!demo || !l.entry || a.scope === 'Atlas 40', 'This rehearsal uses the Atlas 40 case.')
     Object.assign(l, {
       plan: a.plan,
       name: a.name,
@@ -337,7 +360,7 @@ export function salesChange(
     return
   }
   if (a.type === 'join') {
-    check(!demo && l.status === 'Approved', 'An approved team invitation is required.')
+    check(!demo && !l.entry && l.status === 'Approved', 'An approved team invitation is required.')
     const { o, member } = provisioned(s, l)
     check(!member.removed && !o.paused, 'Reader access is unavailable.')
     change(s, o, member, { type: 'join', confirm: true }, v.actor, now, mode)
@@ -373,6 +396,7 @@ function record(s: Studio, l: Lead, mode: Mode, now: number, owner = false) {
     source,
   } = l
   const base = {
+    entry: l.entry,
     id,
     status,
     name,
@@ -396,6 +420,57 @@ function record(s: Studio, l: Lead, mode: Mode, now: number, owner = false) {
     (demo || (member.account === l.account && member.email === l.email))
   )
   const invite = !member.joined && !member.removed && member.expires > now
+  if (l.entry) {
+    check(o.rollout?.intake && o.rollout.payer === member.id, 'Review the assigned buyer.')
+    const terms = o.commerce?.terms ?? []
+    const active = terms.find((t) => !t.voided)
+    const first = terms.findLast((t) => t.paid && t.provider === (demo ? 'sample' : 'live'))
+    const funded = !!first && !held(first)
+    const allowed = joined && betaEligibility(s, o, mode, now).allowed
+    const runs = funded
+      ? o.runs.filter((x) => x.bill === first?.id && x.grant && x.reader === member.id)
+      : []
+    const released = !!member.releasedAt && !member.removed
+    const status = active ? paymentLabel(active, o, now) : 'Pending authorization'
+    const visible = owner || joined
+    return {
+      ...base,
+      order: {
+        org: o.id,
+        renewal: false,
+        number: active && visible ? numberOf(active) : '',
+        state: visible ? status : 'Awaiting membership',
+        until: visible ? active?.until : undefined,
+        stop: visible && !!active?.stop,
+        remaining: active && visible ? left(o, active) : 0,
+        paid: visible ? active?.paid : undefined,
+        amount: original.cents,
+        funded: visible && funded,
+        firstUse: visible && runs.length > 0,
+        firstReview: owner ? runs.some((x) => !!x.score) : undefined,
+        confirmed: owner ? runs.some((x) => x.score?.accept) : undefined,
+        joined,
+        invite: released && invite,
+        ready: allowed,
+        paused: o.paused,
+        canPay: false,
+        canStop: false,
+        canRefresh: false,
+        onboarding: {
+          released,
+          removed: !!member.removed,
+          authorized: visible && !!active,
+          checkout: visible && terms.some((t) => !!t.session),
+          settled:
+            visible &&
+            !!active?.paid &&
+            !held(active) &&
+            freshPayment(active, now) &&
+            (active.plan === 'pilot' || active.subscriptionState === 'active'),
+        },
+      },
+    }
+  }
   const funded = !!original.paid && !held(original)
   const firstUse = funded && o.runs.some((x) => x.bill === original.id && x.grant)
   const firstReview =
@@ -409,6 +484,7 @@ function record(s: Studio, l: Lead, mode: Mode, now: number, owner = false) {
   return {
     ...base,
     order: {
+      onboarding: undefined,
       org: o.id,
       renewal: !!(joined && o.renewals?.[0]?.reader === member.id),
       number: numberOf(b),
@@ -451,6 +527,16 @@ function counts(rows: Row[]) {
     rate: requested ? Math.round((100 * funded) / requested) : undefined,
   }
 }
+function pipeline(rows: Row[]) {
+  const stages = counts(rows)
+  return {
+    ...stages,
+    completed: rows.filter((r) => r.entry && r.entry !== 'plans').length,
+    joined: rows.filter((r) => r.order?.joined).length,
+    started: rows.filter((r) => r.order?.onboarding?.checkout).length,
+    ready: rows.filter((r) => r.order?.ready).length,
+  }
+}
 export function salesView(s: Studio, mode: Mode, v: Visitor | undefined, now: number) {
   if (v) {
     const l = myLead(s, v)
@@ -465,18 +551,31 @@ export function salesView(s: Studio, mode: Mode, v: Visitor | undefined, now: nu
   const rows = (s.sales?.leads ?? [])
     .map((l) => record(s, l, mode, now, true))
     .sort((a, b) => b.updated - a.updated)
+  const intake = rows.filter((x) => x.entry)
+  const sandbox = rows.filter((x) => !x.entry)
   return {
     kind: 'owner' as const,
+    acquisition: {
+      totals: pipeline(intake),
+      channels: channels.map((source) => ({
+        source,
+        ...pipeline(intake.filter((r) => r.source === source)),
+      })),
+      examples: (['retail', 'packaging', 'plans'] as const).map((entry) => ({
+        entry,
+        ...pipeline(intake.filter((r) => r.entry === entry)),
+      })),
+    },
     rows,
     offers: (s.sales?.offers ?? []).filter((x) => x.expires > now),
-    metrics: counts(rows),
+    metrics: counts(sandbox),
     channels: channels.map((source) => ({
       source,
-      ...counts(rows.filter((r) => r.source === source)),
+      ...counts(sandbox.filter((r) => r.source === source)),
     })),
     plans: (['pilot', 'team'] as const).map((plan) => ({
       plan,
-      ...counts(rows.filter((r) => r.plan === plan)),
+      ...counts(sandbox.filter((r) => r.plan === plan)),
     })),
   }
 }

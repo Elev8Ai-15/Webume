@@ -114,20 +114,23 @@ function create(
   mode: Mode,
   cmd: Extract<BetaAction, { type: 'sampleBeta' | 'createBeta' }>,
   now: number,
+  tour?: { name: string; reader: string },
 ) {
   const demo = cmd.type === 'sampleBeta'
   check(demo === (mode === 'sample'), 'Choose the creation option for this workspace.')
   const team = demo
     ? {
-        name: cmd.rehearsal
-          ? cmd.plan === 'pilot'
-            ? 'Juniper Paper'
-            : 'Elm Paper'
-          : cmd.controlled
-            ? 'Meridian Packaging'
-            : 'Magnolia Packaging',
+        name:
+          tour?.name ??
+          (cmd.rehearsal
+            ? cmd.plan === 'pilot'
+              ? 'Juniper Paper'
+              : 'Elm Paper'
+            : cmd.controlled
+              ? 'Meridian Packaging'
+              : 'Magnolia Packaging'),
         scope: 'Atlas 40',
-        reader: 'lee@example.org',
+        reader: tour?.reader ?? 'lee@example.org',
         reviewer: 'nia@example.org',
       }
     : cmd
@@ -172,6 +175,23 @@ function create(
     )
   }
   return o
+}
+// Reuse the payment rehearsal on the exact team the fictional buyer requested.
+export function prepareTour(
+  s: Studio,
+  plan: 'team' | 'pilot',
+  name: string,
+  reader: string,
+  now: number,
+) {
+  return create(
+    s,
+    sampleOwner,
+    'sample',
+    { type: 'sampleBeta', plan, controlled: true, rehearsal: true, confirm: true },
+    now,
+    { name, reader },
+  )
 }
 function prepareLicense(s: Studio, o: Organization, now: number) {
   const c = sampleCase(s)
@@ -473,10 +493,11 @@ export function betaSession(
     role: m?.role ?? ('owner' as const),
     controlled: !!o.rollout,
     commerce: commerceView(s, o, m, mode, now, services),
-    commercial: !!o.commerce,
+    commercial: !!o.commerce || !!o.rollout?.intake,
     rollout: owner && o.rollout ? rolloutView(o, mode, now, services) : undefined,
     customerPayment:
       !o.commerce &&
+      !o.rollout?.intake &&
       accepted &&
       m &&
       m.role === 'reader' &&

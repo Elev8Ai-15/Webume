@@ -9,7 +9,8 @@ import {
   type Visitor,
 } from './sales.ts'
 import { commit, Conflict, load, partition, type Actor } from './store.ts'
-import { access, stripeAction, type TestSettings } from './stripe-test.ts'
+import { serviceState, type RolloutSettings } from './rollout-services.ts'
+import { access, stripeAction } from './stripe-test.ts'
 import { sweep } from './reconciliation.ts'
 import type { Organization } from './partners.ts'
 
@@ -17,7 +18,7 @@ export async function sales(
   db: D1Database,
   actor: Actor,
   raw: unknown,
-  env: TestSettings = {},
+  env: RolloutSettings = {},
   now = Date.now(),
   fetcher: typeof fetch = fetch,
 ) {
@@ -110,7 +111,20 @@ export async function sales(
             .bind('account:' + actor.userId, actor.email.toLowerCase())
             .all<{ id: string; host: string }>()
         ).results
+  const flags = serviceState(env, owner)
+  const p = flags.payments
   return {
+    readiness:
+      !v && !demo
+        ? {
+            catalog: flags.catalog,
+            buyers: !!p?.buyers.length,
+            checkout: !!p?.checkout,
+            monitoring: !!p?.monitor,
+            refunds: !!p?.refunds,
+            mail: !!p?.sender && flags.mail,
+          }
+        : undefined,
     version: current.version + (cmd ? 1 : 0),
     sandbox,
     checkout,

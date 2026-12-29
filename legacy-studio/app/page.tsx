@@ -383,6 +383,14 @@ export default function Home() {
                   </span>
                   <span>View business</span>
                 </a>
+                <a href={'/discover?mode=' + mode} className="story-banner">
+                  <BookOpenCheck aria-hidden="true" size={22} />
+                  <span>
+                    <b>Webume for teams</b>
+                    <small>Try a case, compare plans and request a review.</small>
+                  </span>
+                  <span>Try the demo</span>
+                </a>
                 <a href={'/commerce?mode=' + mode} className="story-banner">
                   <CreditCard aria-hidden="true" size={22} />
                   <span>

@@ -9,6 +9,7 @@ export function betaEligibility(s: Studio, o: Organization, mode: Mode, now: num
   const b = account?.bills.find((v) => !v.voided)
   const bill = r.bills.find((v) => v.id === b?.id)
   const configured =
+    (!o.rollout?.intake || !!o.commerce) &&
     b &&
     b.provider === (mode === 'sample' ? 'sample' : o.commerce ? 'live' : 'stripe') &&
     b.cents === plans[b.plan].cents &&
@@ -19,19 +20,21 @@ export function betaEligibility(s: Studio, o: Organization, mode: Mode, now: num
     b.plan === 'pilot' ||
     (!!b.subscription && b.subscriptionState === 'active')
   const paymentState =
-    !b || !bill
-      ? 'No invoice'
-      : !configured
-        ? 'Check plan'
-        : bill.state !== 'Active'
-          ? bill.state
-          : !b.paid || b.paid > now || !freshPayment(b, now)
-            ? 'Verification due'
-            : !subscriptionOk
-              ? 'Check subscription'
-              : bill.remaining <= 0
-                ? 'Used up'
-                : 'Funded'
+    o.rollout?.intake && !o.commerce
+      ? 'Awaiting authorization'
+      : !b || !bill
+        ? 'No invoice'
+        : !configured
+          ? 'Check plan'
+          : bill.state !== 'Active'
+            ? bill.state
+            : !b.paid || b.paid > now || !freshPayment(b, now)
+              ? 'Verification due'
+              : !subscriptionOk
+                ? 'Check subscription'
+                : bill.remaining <= 0
+                  ? 'Used up'
+                  : 'Funded'
   const clear =
     !o.commerce?.terms.some((t) => t.refundPending || t.disputed || t.failedAt) &&
     !r.operations.failed &&
@@ -63,14 +66,16 @@ export function betaEligibility(s: Studio, o: Organization, mode: Mode, now: num
       detail: 'Approve and license a case with uses remaining.',
     },
     {
-      name: o.commerce ? 'Commercial package' : 'Test package',
+      name: o.commerce || o.rollout?.intake ? 'Commercial package' : 'Test package',
       ok: paymentState === 'Funded',
       detail: paymentState,
     },
     {
       name: 'Payment exceptions',
       ok: clear,
-      detail: 'Resolve billing and royalty exceptions in Launch.',
+      detail: o.rollout?.intake
+        ? 'Review outstanding checks in Payments.'
+        : 'Resolve billing and royalty exceptions in Launch.',
     },
   ]
   const ready = !o.paused && checks.every((c) => c.ok)

@@ -558,6 +558,9 @@ export default function Payments() {
   }, [load])
   const demo = mode === 'sample'
   const t = state?.team
+  // Demo requests share this list but do not consume either built-in rehearsal.
+  const pilot = state?.list.some((team) => team.name.trim().toLowerCase() === 'juniper paper')
+  const teamPlan = state?.list.some((team) => team.name.trim().toLowerCase() === 'elm paper')
   const refresh = () =>
     void load({
       mode,
@@ -612,7 +615,7 @@ export default function Payments() {
                 ))}
               </select>
             )}
-            {t && demo && !newPlan && state && state.list.length < 2 && (
+            {t && demo && !newPlan && state && (!pilot || !teamPlan) && (
               <button disabled={busy} className="link" onClick={() => add(true)}>
                 Try another plan
               </button>
@@ -644,7 +647,7 @@ export default function Payments() {
           <fieldset disabled={busy}>
             {!t || newPlan ? (
               <Start
-                existing={t?.commerce?.plan}
+                existing={pilot ? 'pilot' : teamPlan ? 'team' : undefined}
                 demo={demo}
                 go={(plan) =>
                   void load({

@@ -84,6 +84,12 @@ export default function Plans() {
           data.view.lead?.order?.state === 'Check failed'
         )
           warn('Payment could not be verified. This invoice is on hold.')
+        else if (cmd.type === 'approve' && cmd.controlled)
+          say(
+            where.mode === 'sample'
+              ? 'Sample team prepared. Continue in the payment rehearsal.'
+              : 'Both invitations are on hold. Review them in Customer rollout. No email or payment was sent.',
+          )
         else say(notices[cmd.type])
         window.scrollTo(0, 0)
       } else if (q.has('return'))
@@ -201,7 +207,13 @@ export default function Plans() {
         {snap && (
           <fieldset disabled={busy} key={snap.version} className="stack">
             {snap.view.kind === 'owner' ? (
-              <Owner view={snap.view} mine={snap.mine} demo={demo} send={send} />
+              <Owner
+                readiness={snap.readiness}
+                view={snap.view}
+                mine={snap.mine}
+                demo={demo}
+                send={send}
+              />
             ) : (
               <Buyer view={snap.view} demo={demo} sandbox={snap.sandbox} send={send} />
             )}

@@ -32,6 +32,7 @@ export function preview(raw: unknown) {
     return Response.json({
       version: state.version,
       sandbox: false,
+      readiness: undefined,
       checkout: undefined,
       mine: [],
       view: salesView(s, mode, v, now),

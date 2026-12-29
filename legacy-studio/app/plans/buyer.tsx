@@ -144,6 +144,7 @@ function SelectPlan({ view, demo, send }: Props) {
 function RequestForm({ lead, demo, view, send }: Props & { lead: Lead }) {
   const [plan, pick] = useState(lead.plan)
   const retail = lead.email === 'retail@example.org'
+  const rehearsal = demo && !!lead.entry
   return (
     <form
       className="panel pad"
@@ -163,6 +164,11 @@ function RequestForm({ lead, demo, view, send }: Props & { lead: Lead }) {
       }}
     >
       <h2>Tell us about your team</h2>
+      {rehearsal && (
+        <small>
+          The sample request uses an approved Atlas 40 packaging case. Keep all details fictional.
+        </small>
+      )}
       <small>
         Use a closed incident. Leave out names of third parties, ticket IDs and confidential
         details.
@@ -188,7 +194,14 @@ function RequestForm({ lead, demo, view, send }: Props & { lead: Lead }) {
             maxLength={90}
             required
             defaultValue={
-              lead.company ?? (demo ? (retail ? 'Willow Retail' : 'Lantern Packaging') : '')
+              lead.company ??
+              (rehearsal
+                ? 'Oak & Pine Packaging'
+                : demo
+                  ? retail
+                    ? 'Willow Retail'
+                    : 'Lantern Packaging'
+                  : '')
             }
           />
         </label>
@@ -196,6 +209,7 @@ function RequestForm({ lead, demo, view, send }: Props & { lead: Lead }) {
           Process or equipment
           <input
             name="scope"
+            readOnly={rehearsal}
             required
             minLength={2}
             maxLength={75}
@@ -234,7 +248,10 @@ function RequestForm({ lead, demo, view, send }: Props & { lead: Lead }) {
       </label>
       <label className="check">
         <input type="checkbox" required />I can share these details with {view.host} and request
-        reader access for {lead.email}. This is a test request only.
+        reader access for {lead.email}.{' '}
+        {lead.entry && !demo
+          ? 'This requests a review only. Payment requires a separate checkout.'
+          : 'This is a test request only.'}
       </label>
       <button className="btn">
         {lead.status === 'Saved' ? 'Submit request' : 'Resubmit request'}
@@ -242,9 +259,65 @@ function RequestForm({ lead, demo, view, send }: Props & { lead: Lead }) {
     </form>
   )
 }
+function Onboarding({ lead, demo }: { lead: Lead; demo: boolean }) {
+  const o = lead.order!,
+    flow = o.onboarding!
+  const base = '?mode=' + (demo ? 'sample' : 'personal') + '&org=' + o.org
+  const unavailable = flow.removed || o.paused
+  const message = flow.removed
+    ? 'Ask the owner to review your membership.'
+    : o.paused
+      ? 'Matching is paused. You can still manage an existing payment.'
+      : !o.joined
+        ? o.invite
+          ? 'Review the invitation and accept the reader role with the same account.'
+          : flow.released
+            ? 'Your invitation has expired. Contact the owner.'
+            : 'The owner will release your invitation after setup.'
+        : !flow.authorized
+          ? 'The owner is checking the reviewer, case license and payment settings.'
+          : o.ready
+            ? 'You can now compare a closed case with licensed experience.'
+            : flow.settled
+              ? 'Matching needs owner approval, available uses and current case coverage.'
+              : 'Check your payment status before starting a match.'
+  return (
+    <section className="panel pad stack">
+      <div className="line">
+        <h2>{lead.company}</h2>
+        <b className="sale-tag">{o.state}</b>
+      </div>
+      <b>{planText(lead.plan)}</b>
+      <p>{message}</p>
+      <div className="actions">
+        {!unavailable && o.invite && (
+          <a className="btn" href={'/beta' + base}>
+            Review reader invitation
+          </a>
+        )}
+        {!flow.removed && o.joined && flow.authorized && (
+          <a className={o.ready ? 'link' : 'btn'} href={'/commerce' + base}>
+            {demo ? 'Open payment rehearsal' : 'Open payments'}
+          </a>
+        )}
+        {!unavailable && o.joined && (
+          <a className={o.ready ? 'btn' : 'link'} href={'/beta' + base}>
+            {demo ? 'View sample team' : 'View my team'}
+          </a>
+        )}
+      </div>
+      <small>
+        {demo
+          ? 'The rehearsal includes both roles, an approved case and simulated checkout. No money moves.'
+          : 'An approved request carries no charge. Only the assigned buyer can complete checkout. Site access is separate.'}
+      </small>
+    </section>
+  )
+}
 function Order({ lead, demo, sandbox, send }: Props & { lead: Lead }) {
   const o = lead.order!
   const plan = plans[lead.plan]
+  if (lead.entry && o.onboarding) return <Onboarding lead={lead} demo={demo} />
   return (
     <section className="panel pad stack">
       <div className="line">
@@ -366,6 +439,20 @@ export function Buyer(props: Props) {
   const { view, demo, send } = props
   const l = view.lead
   if (!l) return <SelectPlan {...props} />
+  const steps: [string, boolean][] = [
+    ['Plan saved', true],
+    ['Request submitted', !!l.submitted],
+    ['Owner approval', !!l.order],
+    ...(l.entry
+      ? ([
+          ['Invitation released', !!l.order?.onboarding?.released],
+          ['Reader joined', !!l.order?.joined],
+          ['Checkout authorized', !!l.order?.onboarding?.authorized],
+          ['Payment verified', !!l.order?.onboarding?.settled],
+        ] as [string, boolean][])
+      : ([['Test payment', !!l.order?.funded]] as [string, boolean][])),
+    ['Licensed access', !!l.order?.ready],
+  ]
   const editing = l.status === 'Saved' || l.status === 'Changes requested'
   return (
     <>
@@ -419,28 +506,11 @@ export function Buyer(props: Props) {
         </div>
         <aside className="panel pad stack sale-progress">
           <h2>Getting started</h2>
-          {[
-            'Plan saved',
-            'Request submitted',
-            'Owner approval',
-            'Test payment',
-            'Licensed access',
-          ].map((label, i) => (
+          {steps.map(([label, met], i) => (
             <div key={label} className="sale-step">
-              <span
-                className={
-                  [true, !!l.submitted, !!l.order, !!l.order?.funded, l.order?.ready][i]
-                    ? 'met'
-                    : ''
-                }
-              >
-                {[true, !!l.submitted, !!l.order, !!l.order?.funded, l.order?.ready][i] ? (
-                  <Check size={16} />
-                ) : (
-                  i + 1
-                )}
-              </span>
+              <span className={met ? 'met' : ''}>{met ? <Check size={16} /> : i + 1}</span>
               {label}
+              <i className="sale-accessible">{met ? ' complete' : ' pending'}</i>
             </div>
           ))}
           <small>

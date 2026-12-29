@@ -267,6 +267,23 @@ test('compiled Worker enforces the request boundary and persists a sample throug
       .status,
     400,
   )
+  assert.equal((await sales13({ ...mode, buyer: 'tour' })).status, 400)
+  assert.equal(
+    (
+      await sales13({
+        mode: 'sample',
+        buyer: 'tour',
+        version: 0,
+        cmd: { type: 'choose', plan: 'pilot', entry: 'retail', paid: true, confirm: true },
+      })
+    ).status,
+    400,
+  )
+  const publicDemo = await mf.dispatchFetch('http://localhost/discover?mode=sample')
+  assert.equal(publicDemo.status, 200)
+  const marketing = await publicDemo.text()
+  assert(marketing.includes('Keep what your best people'))
+  assert(!marketing.includes('fixture@example.org'))
   const read13 = await sales13(mode)
   assert.equal(read13.headers.get('cache-control'), 'private, no-store')
   assert.equal((await read13.json()).view.metrics.saved, 0)
