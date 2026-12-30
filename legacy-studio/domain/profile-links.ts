@@ -14,13 +14,20 @@ export const selection = z
     location: z.boolean(),
     summary: z.boolean(),
     skills: z.boolean(),
+    concierge: z.boolean().optional(),
   })
   .strict()
 export type Selection = z.infer<typeof selection>
 export type Source = ReturnType<typeof careerSource>
-export type LinkInfo = { token: string; recipient: string; expires: number; roles: number }
+export type LinkInfo = {
+  token: string
+  recipient: string
+  expires: number
+  roles: number
+  concierge?: boolean
+}
 export type Desk = { source: Source; links: LinkInfo[]; version: number }
-export type Shared = { copy: EmployerCopy; expires: number }
+export type Shared = { copy: EmployerCopy; expires: number; concierge?: boolean }
 export const prefix = 'career:'
 export const sharedPath = (token: string) => '/employer?view=shared#' + token
 export function initialSelection(source: Source): Selection {
@@ -32,6 +39,7 @@ export function initialSelection(source: Source): Selection {
     location: false,
     summary: true,
     skills: true,
+    concierge: true,
   }
 }
 // The same projection drives preview, issuance, invalidation and recipient reads.

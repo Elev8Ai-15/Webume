@@ -1,8 +1,10 @@
 # Webume | Legacy Intelligence
 
-Private pilot studio for preserving the expertise behind a career. Read docs/PLAN.md for the design, docs/OPERATIONS.md for the architecture and integration/webume/README.md for the optional source-side export route. This standalone v22 app has its own dependency lock, build and test commands. Run them inside the legacy-studio directory. The original Webume application remains at the repository root.
+Private pilot studio for preserving the expertise behind a career. Read docs/PLAN.md for the design, docs/OPERATIONS.md for the architecture and integration/webume/README.md for the optional source-side export route. This standalone v23 app has its own dependency lock, build and test commands. Run them inside the legacy-studio directory. The original Webume application remains at the repository root.
 
 ## Try it
+
+- Open **Employer profile → Career concierge** in Sample. Ask “Who did they coach?”, “When was that?” and “What came next?” Follow each answer back to the role. See [Career concierge](docs/CAREER-CONCIERGE.md) for per-link controls and on-device voice.
 
 - Open **Employer profile** from Overview or My Webume. In Sample mode (`/employer?mode=sample`), choose Team development and ask “Who did they coach?” In Private, use **Customize** and review the preview before creating an account-specific link. See the [employer experience guide](docs/EMPLOYER-EXPERIENCE.md).
 

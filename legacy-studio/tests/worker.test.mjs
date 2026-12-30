@@ -352,6 +352,11 @@ test('compiled Worker enforces the request boundary and persists a sample throug
   assert.equal((await employer({ ...options, space: 'other' })).status, 400)
   assert.equal((await employer({ ...options, token: 'a'.repeat(25000) })).status, 413)
   assert.equal((await employer({ action: 'open', token: crypto.randomUUID() })).status, 404)
+  const checkGrant = { action: 'check', token: crypto.randomUUID() }
+  assert.equal((await employer(checkGrant, {})).status, 401)
+  assert.equal((await employer({ ...checkGrant, question: 'never send this' })).status, 400)
+  assert.equal((await employer({ ...checkGrant, owner: 'foreign' })).status, 400)
+  assert.equal((await employer(checkGrant)).status, 404)
   const demo = await employer(options)
   assert.equal(demo.status, 200)
   assert.equal(demo.headers.get('cache-control'), 'private, no-store')

@@ -1773,6 +1773,29 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   assert.equal(one('#cg-job-2-details').hidden, false)
   await click(/1996.*Service Lead/)
   assert.equal(one('#cg-job-2-details').hidden, true)
+  await click('When was that?')
+  assert.match(text(one('.cg-answer')), /1996.*2006/)
+  await click('What came next?')
+  assert.match(text(one('.cg-answer')), /Regional Manager/)
+  await click('What was the scale?')
+  assert.match(text(one('.cg-answer')), /8 stores/)
+  assert.doesNotMatch(text(one('.cg-answer')), /12 sites|18 technicians/)
+  assert.ok(one('.cc-past'))
+  await click('Clear question')
+  assert(!one('.cg-answer') && !one('.cc-past'))
+  await click('Walk me through their career.')
+  assert.match(text(one('.cg-answer')), /Northline Systems.*Cedar Retail Group.*Meridian Packaging/)
+  await click('Tell me about Northline Systems.')
+  assert.match(text(one('.cg-answer')), /Taught new technicians/)
+  await click('Customize')
+  await press(field('Enable AI career concierge'))
+  await click('Preview selection')
+  assert(!field('Career question') && !one('aside'))
+  await click('Customize')
+  await press(field('Enable AI career concierge'))
+  await click('Preview selection')
+  assert(field('Career question'))
+  assert(!one('.cg-answer'))
   await mount('/employer?mode=personal')
   has('Start with a role')
   assert(btn('Share profile').disabled)
@@ -1839,6 +1862,21 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
     text(document.body),
     /Confidential report|Company 1|Hidden location|example.org/,
   )
+  const transport23 = globalThis.fetch,
+    checks23 = []
+  globalThis.fetch = async (path, options) => {
+    checks23.push(JSON.parse(options.body))
+    return transport23(path, options)
+  }
+  await set('Career question', 'Walk me through their career.')
+  await click('Ask question')
+  assert.match(text(one('.cg-answer')), /Company 0/)
+  await set('Career question', 'Tell me about Company 1')
+  await click('Ask question')
+  assert.match(text(one('.cg-answer')), /No clear match/)
+  assert.doesNotMatch(text(one('.cg-answer .cg-quote')), /location 1|Confidential report/)
+  assert.deepEqual(checks23, Array(2).fill({ action: 'check', token: shared22.split('#')[1] }))
+  globalThis.fetch = transport23
   await mount('/employer?view=shared')
   has('Use the complete link')
   actor = 'profile-owner'
@@ -1853,6 +1891,88 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   actor = 'profile-viewer'
   await mount(shared22)
   has('This link is unavailable')
+  // Keep the recipient's page open while the owner revokes a second link.
+  actor = 'profile-owner'
+  await mount('/employer?mode=personal')
+  await click('Share profile')
+  await set('Employer email', 'profile-viewer@example.org')
+  await check()
+  await click('Create private link')
+  const link23 = field('Link for').value
+  actor = 'profile-viewer'
+  await mount(link23)
+  await click('Walk me through their career.')
+  has('Company 1')
+  actor = 'profile-owner'
+  const revoke23 = await request('/api/employer', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Webume-Action': 'employer' },
+    body: JSON.stringify({ action: 'revoke', token: link23.split('#')[1] }),
+  })
+  assert.equal(revoke23.status, 200)
+  actor = 'profile-viewer'
+  await set('Career question', 'What changed?')
+  await click('Ask question')
+  has('Access could not be verified')
+  assert.doesNotMatch(text(document.body), /Company 0|Company 1|Alex Sample|What changed/)
+  assert(!field('Career question'))
+  // Device-only paths. No physical microphone or model service is used.
+  actor = 'profile-owner'
+  let speech23,
+    cancel23 = 0
+  w.SpeechRecognition = class {
+    static async available() {
+      return 'available'
+    }
+    processLocally = false
+    start() {
+      w.SpeechRecognition.instance = this
+    }
+    abort() {}
+  }
+  w.speechSynthesis = {
+    getVoices: () => [{ lang: 'en-US', localService: true }],
+    speak(s) {
+      speech23 = s
+    },
+    cancel() {
+      cancel23++
+    },
+  }
+  globalThis.SpeechSynthesisUtterance = class {
+    constructor(t) {
+      this.text = t
+    }
+  }
+  w.LanguageModel = {
+    availability: async () => 'available',
+    create: async () => ({ prompt: async () => JSON.stringify({ index: 0 }), destroy() {} }),
+  }
+  await mount('/employer?mode=sample')
+  await click('Dictate')
+  assert.equal(w.SpeechRecognition.instance.processLocally, true)
+  has('Listening for one question')
+  w.SpeechRecognition.instance.onresult({
+    resultIndex: 0,
+    results: [{ 0: { transcript: 'Who did they coach?' }, isFinal: true }],
+  })
+  await settle()
+  assert.equal(field('Career question').value, 'Who did they coach?')
+  assert(!one('.cg-answer'))
+  await click('Ask question')
+  await click('Read answer aloud')
+  assert.match(speech23.text, /Taught new technicians/)
+  await click('Stop reading')
+  assert.equal(cancel23, 1)
+  await set('Career question', 'Did they help recruits learn the ropes?')
+  await click('Ask question')
+  await click('Try the on-device language model')
+  has('Your device found a possible match')
+  await click('Read answer aloud')
+  await mount('/employer?mode=sample')
+  assert.equal(cancel23, 2)
+  assert(!one('.cg-answer'))
+  delete globalThis.SpeechSynthesisUtterance
   console.log(
     'Total labels',
     buttons.size,

@@ -23,12 +23,15 @@ import {
 import { Modal } from '../shared'
 import Explore from './explore'
 
-async function request<T>(action: Record<string, unknown>): Promise<T> {
+async function request<T>(action: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
   const response = await fetch('/api/employer', {
     method: 'POST',
     cache: 'no-store',
     headers: { 'Content-Type': 'application/json', 'X-Webume-Action': 'employer' },
     body: JSON.stringify(action),
+    signal: signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(10000)])
+      : AbortSignal.timeout(15000),
   })
   if (
     process.env.NODE_ENV === 'development' &&
@@ -182,6 +185,20 @@ function Customize({
           Choose up to 100 roles and 100 stories. Each selected story includes its skill tags.{' '}
           <a href={'/stories?mode=' + mode}>Manage approved stories</a>
         </small>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={!!draft.concierge}
+            onChange={(e) => set({ ...draft, concierge: e.target.checked })}
+          />
+          <span>
+            Enable AI career concierge
+            <small>
+              Let this recipient ask follow-up questions and listen to excerpts from the selected
+              content on supported devices. Turn off for a timeline without Q&A.
+            </small>
+          </span>
+        </label>
         <small>
           This selection applies to the next link. It resets when you reload. Existing links keep
           their original selection.
@@ -313,7 +330,8 @@ function Share({
                 <span>
                   I reviewed the preview and approve sharing{' '}
                   {customizeCount(selection.roles.length)} and {selection.stories.length}{' '}
-                  {selection.stories.length === 1 ? 'story' : 'stories'} with this account.
+                  {selection.stories.length === 1 ? 'story' : 'stories'} with this account. The AI
+                  career concierge is {selection.concierge ? 'on' : 'off'}.
                 </span>
               </label>
               <button className="btn" disabled={busy || !consent || !recipient.trim()}>
@@ -337,7 +355,13 @@ function Share({
             <div className="cg-permit" key={l.token}>
               <b>{l.recipient}</b>
               <small>
-                {customizeCount(l.roles)} · Expires {expiry(l.expires)}
+                {customizeCount(l.roles)} ·{' '}
+                {l.concierge === undefined
+                  ? 'Profile search'
+                  : l.concierge
+                    ? 'Concierge on'
+                    : 'Concierge off'}{' '}
+                · Expires {expiry(l.expires)}
               </small>
               <input
                 aria-label={'Link for ' + l.recipient}
@@ -417,7 +441,7 @@ function Owner({ initial, mode }: { initial: Desk; mode: Mode }) {
         </div>
       </div>
       {ready ? (
-        <Explore key={JSON.stringify(selection)} copy={copy} />
+        <Explore key={JSON.stringify(selection)} copy={copy} concierge={selection.concierge} />
       ) : (
         <div className="cg-width cg-wait">
           <div className="cg-eyebrow">Employer profile</div>
@@ -459,7 +483,8 @@ function Owner({ initial, mode }: { initial: Desk; mode: Mode }) {
 }
 export default function Employer() {
   const [desk, setDesk] = useState<{ initial: Desk; mode: Mode }>(),
-    [viewer, show] = useState<Shared>(),
+    [viewer, show] = useState<Shared & { token: string }>(),
+    [denied, deny] = useState(false),
     [error, warn] = useState('')
   useEffect(() => {
     const params = new URLSearchParams(location.search)
@@ -487,7 +512,7 @@ export default function Employer() {
           const ttl = result.expires - Date.now()
           if (ttl <= 0) throw Error('This link has expired.')
           warn('')
-          show(result)
+          show({ ...result, token })
           window.clearTimeout(expiryTimer)
           if (ttl < 2147483647)
             expiryTimer = window.setTimeout(() => {
@@ -535,6 +560,7 @@ export default function Employer() {
       window.removeEventListener('pagehide', reset)
     }
   }, [])
+  if (denied) return <Framing error="Access could not be verified. Reload to check the link." />
   if (viewer)
     return (
       <main className="cg">
@@ -545,7 +571,31 @@ export default function Employer() {
             Private · Expires {expiry(viewer.expires)}
           </span>
         </div>
-        <Explore copy={viewer.copy} />
+        <Explore
+          key={viewer.token}
+          copy={viewer.copy}
+          concierge={viewer.concierge}
+          verify={async (signal) => {
+            try {
+              if (viewer.expires > Date.now() && viewer.token === location.hash.slice(1)) {
+                const state = await request<{ active: boolean }>(
+                  { action: 'check', token: viewer.token },
+                  signal,
+                )
+                if (
+                  state.active &&
+                  viewer.expires > Date.now() &&
+                  viewer.token === location.hash.slice(1)
+                )
+                  return true
+              }
+            } catch {
+              /* A network failure also closes the shared view. */
+            }
+            if (!signal.aborted) deny(true)
+            return false
+          }}
+        />
       </main>
     )
   return desk ? <Owner {...desk} /> : <Framing error={error} />

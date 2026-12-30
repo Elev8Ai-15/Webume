@@ -16,15 +16,19 @@ export function chronology(copy: EmployerCopy) {
 }
 
 const aliases = [
-  'mentor mentors mentoring mentored coach coached coaching teach teaching taught train trained training onboard onboarding',
-  'manage managing managed management led lead leads leadership leading',
-  'inventory stock inventories',
-  'operation operations operational',
+  'mentor mentors mentoring mentored coach coached coaching teach teaching taught train trained training onboard onboarding instruct instructed instruction educate educated tutored',
+  'manage managing managed management led lead leads leadership leading oversee oversaw supervision supervise supervised',
+  'inventory stock inventories stockroom stocktaking',
+  'operation operations operational ops',
   'team teams staff employees',
   'site sites locations',
-  'store stores',
+  'store stores shops shop',
   'retail retailer',
-  'technicians technician',
+  'technicians technician techs',
+  'package packaging',
+  'document documented documentation recording record',
+  'duplicate duplicates duplicated twice',
+  'repair repaired fixing fix fixed troubleshooting troubleshoot',
   'quality qa qc',
   'reconcile reconciliation reconciled reconciling',
   'handoff handoffs handover',
@@ -48,7 +52,7 @@ const noise = new Set(
     ' ',
   ),
 )
-function terms(text: string) {
+export function terms(text: string) {
   return (text.toLowerCase().match(/[\p{L}\p{N}]+[+#]*/gu) ?? [])
     .filter((w) => !noise.has(w))
     .map((w) => dictionary.get(w) ?? w)
@@ -70,7 +74,7 @@ export type Passage = {
   kind: Kind
   story?: number
 }
-function passages(copy: EmployerCopy) {
+export function passages(copy: EmployerCopy) {
   const out: Passage[] = []
   const add = (chapter: number | null, kind: Kind, label: string, text: string, story?: number) => {
     if (text.trim()) out.push({ chapter, kind, label, text, story })

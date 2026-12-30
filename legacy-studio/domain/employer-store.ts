@@ -26,6 +26,7 @@ export const employerRequest = z.discriminatedUnion('action', [
     .strict(),
   z.object({ action: z.literal('revoke'), token }).strict(),
   z.object({ action: z.literal('open'), token }).strict(),
+  z.object({ action: z.literal('check'), token }).strict(),
 ])
 type Request = z.infer<typeof employerRequest>
 type Permit = { token: string; space: string; recipient: string; expires: number; target: string }
@@ -37,17 +38,21 @@ async function active(db: D1Database, space: string) {
     )
     .bind(space, Date.now())
     .all<Permit>()
-  return rows.results.map((g) => ({
-    token: g.token.slice(key('').length),
-    recipient: g.recipient,
-    expires: g.expires,
-    roles: parseTarget(g.target)?.roles.length ?? 0,
-  }))
+  return rows.results.map((g) => {
+    const choice = parseTarget(g.target)
+    return {
+      token: g.token.slice(key('').length),
+      recipient: g.recipient,
+      expires: g.expires,
+      roles: choice?.roles.length ?? 0,
+      concierge: choice?.concierge,
+    }
+  })
 }
 export async function manage(
   db: D1Database,
   actor: Actor,
-  r: Exclude<Request, { action: 'open' }>,
+  r: Exclude<Request, { action: 'open' | 'check' }>,
 ): Promise<Desk> {
   const sample = r.action === 'desk' && r.mode === 'sample'
   const space = partition(actor.userId, sample ? 'sample' : 'personal')
@@ -86,29 +91,46 @@ export async function manage(
     source,
     version: version + 1,
     links: [
-      { recipient: r.recipient, expires, token: id, roles: r.selection.roles.length },
+      {
+        recipient: r.recipient,
+        expires,
+        token: id,
+        roles: r.selection.roles.length,
+        concierge: r.selection.concierge,
+      },
       ...links,
     ],
   }
+}
+function permit(db: D1Database, actor: Actor, id: string) {
+  return db
+    .prepare(
+      "SELECT * FROM invites WHERE token=? AND target GLOB 'career:*' AND expires>? AND (recipient=? OR space=?)",
+    )
+    .bind(key(id), Date.now(), actor.email.toLowerCase(), partition(actor.userId, 'personal'))
+    .first<Permit>()
+}
+// This check uses the same one-time grant ID as the open view. Changes to
+// disclosed content delete that grant in the edit transaction. No text is sent.
+export async function conciergeActive(db: D1Database, actor: Actor, id: string) {
+  const grant = await permit(db, actor, id)
+  return (
+    !!grant &&
+    JSON.parse(grant.space)[1] === 'personal' &&
+    parseTarget(grant.target)?.concierge === true
+  )
 }
 export async function openProfile(
   db: D1Database,
   actor: Actor,
   id: string,
 ): Promise<Shared | null> {
-  const permit = () =>
-    db
-      .prepare(
-        "SELECT * FROM invites WHERE token=? AND target GLOB 'career:*' AND expires>? AND (recipient=? OR space=?)",
-      )
-      .bind(key(id), Date.now(), actor.email.toLowerCase(), partition(actor.userId, 'personal'))
-      .first<Permit>()
-  const grant = await permit()
+  const grant = await permit(db, actor, id)
   if (!grant || JSON.parse(grant.space)[1] !== 'personal') return null
   const selected = parseTarget(grant.target)
   if (!selected) return null
   const { data } = await load(db, grant.space)
   const copy = approvedCopy(careerSource(data), selected)
-  if (!copy || !(await permit())) return null
-  return { copy, expires: grant.expires }
+  if (!copy || !(await permit(db, actor, id))) return null
+  return { copy, expires: grant.expires, concierge: selected.concierge }
 }

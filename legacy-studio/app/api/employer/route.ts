@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers'
 import { z } from 'zod'
 import { getChatGPTUser } from '../../chatgpt-auth'
 import { readAction, RequestProblem, send } from '../request'
-import { employerRequest, manage, openProfile } from '@/domain/employer-store'
+import { employerRequest, manage, openProfile, conciergeActive } from '@/domain/employer-store'
 import { Conflict } from '@/domain/store'
 import { Problem } from '@/domain/studio'
 export const dynamic = 'force-dynamic'
@@ -14,6 +14,11 @@ export async function POST(req: Request) {
     const db = env.DB
     if (!db) return send({ message: 'Profile storage is unavailable.' }, 503)
     const action = employerRequest.parse(await readAction(req, 'employer'))
+    if (action.action === 'check') {
+      return (await conciergeActive(db, user, action.token))
+        ? send({ active: true })
+        : send({ message: 'This link is unavailable.' }, 404)
+    }
     if (action.action === 'open') {
       const shared = await openProfile(db, user, action.token)
       return shared

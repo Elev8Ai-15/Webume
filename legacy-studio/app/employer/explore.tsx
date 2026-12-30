@@ -13,6 +13,7 @@ import {
 import type { EmployerCopy } from '@/domain/stories'
 import { askCareer, chronology, period, skillMap, type Passage } from '@/domain/career-guide'
 import { StoryExcerpt } from '../career'
+import Concierge, { type Verify } from './concierge'
 
 const rolesLabel = (n: number) => n + (n === 1 ? ' role' : ' roles')
 function jump(id: string) {
@@ -100,7 +101,15 @@ function Guide({ copy, visit }: { copy: EmployerCopy; visit: (p: Passage) => voi
     </section>
   )
 }
-export default function Explore({ copy }: { copy: EmployerCopy }) {
+export default function Explore({
+  copy,
+  concierge,
+  verify,
+}: {
+  copy: EmployerCopy
+  concierge?: boolean
+  verify?: Verify
+}) {
   const [filter, pick] = useState(''),
     [oldest, reverse] = useState(false)
   const topics = useMemo(() => skillMap(copy), [copy])
@@ -157,7 +166,7 @@ export default function Explore({ copy }: { copy: EmployerCopy }) {
           </div>
         </div>
       </div>
-      <div className="cg-width cg-grid">
+      <div className={'cg-width cg-grid' + (concierge === false ? ' cg-no-guide' : '')}>
         <div className="cg-main">
           {!!topics.length && (
             <section id="cg-skills" tabIndex={-1} className="cg-topics">
@@ -285,16 +294,22 @@ export default function Explore({ copy }: { copy: EmployerCopy }) {
             })}
           </ol>
         </div>
-        <aside>
-          <Guide copy={copy} visit={visit} />
-          <div className="cg-note">
-            <Search size={16} />{' '}
-            <span>
-              Answers quote this profile only. Roles, skills and results are supplied by the
-              candidate.
-            </span>
-          </div>
-        </aside>
+        {concierge !== false && (
+          <aside>
+            {concierge ? (
+              <Concierge copy={copy} visit={visit} verify={verify} />
+            ) : (
+              <Guide copy={copy} visit={visit} />
+            )}
+            <div className="cg-note">
+              <Search size={16} />{' '}
+              <span>
+                Answers quote this profile only. Roles, skills and results are supplied by the
+                candidate.
+              </span>
+            </div>
+          </aside>
+        )}
       </div>
     </>
   )

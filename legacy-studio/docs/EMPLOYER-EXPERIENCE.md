@@ -1,5 +1,7 @@
 # Phase 22 · Employer experience
 
+New links support the [Phase 23 career concierge](CAREER-CONCIERGE.md). Links issued before this option was available keep the original profile search described below.
+
 ## Explore a career
 
 From Overview or My Webume, open **Employer profile**. The Employer view print dialog also links to this page. The original print and HTML exports keep their own preview and include the full employer copy. Customizing a private link does not redact those separate exports.
