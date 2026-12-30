@@ -25,7 +25,7 @@ Open **Customize**. Select the roles, fields and previously approved stories. **
 
 ## How the guide answers
 
-A small local nearest-neighbor classifier compares question words and phrases against built-in examples. The guide combines an active role or story from the preceding answer with dates, explicit skill tags, related terms and ranked passages from this one projection. It can ask for clarification when several roles match. It retains up to eight exchanges in React memory. There is no transcript table, browser storage of questions, or chat analytics.
+A small local nearest-neighbor classifier compares question words and phrases against built-in examples. The guide combines an active role or story from the preceding answer with dates, explicit skill tags, related terms and ranked passages from this one projection. It can ask for clarification when several roles match. It retains up to eight exchanges in React memory. There is no transcript table or browser storage of questions. The [optional activity report](EMPLOYER-INSIGHTS.md) can count a reader’s explicit jump to a role after they opt in. Questions, answers and audio stay out of that report.
 
 The guide offers a timeline, comparisons, examples, story details and reported outcomes. Missing evidence can lead to a missed match or a request for clarification. Skill associations may reflect related wording. A figure such as a store count describes scope and need not represent improvement. Hiring judgments and private data requests are outside the purpose of the guide.
 

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { activityRequest, emptyActivity } from './activity-store.ts'
 import { careerSource } from './stories.ts'
 import {
   approvedCopy,
@@ -24,21 +25,29 @@ export const employerRequest = z.discriminatedUnion('action', [
       days: z.union([z.literal(7), z.literal(14), z.literal(30)]),
       selection,
       slug: pathName.optional(),
+      insights: z.boolean().optional(),
       consent: z.literal(true),
     })
     .strict(),
   z.object({ action: z.literal('revoke'), token }).strict(),
+  z.object({ action: z.literal('insights') }).strict(),
+  z
+    .object({ action: z.literal('disableInsights'), path: routeName, confirm: z.literal(true) })
+    .strict(),
   z.object({ action: z.literal('open'), token }).strict(),
   z.object({ action: z.literal('check'), token }).strict(),
 ])
 type Request = z.infer<typeof employerRequest>
 export const readerRequest = z.union([
+  activityRequest,
   z.object({ action: z.enum(['open', 'check']), path: routeName }).strict(),
   z.object({ action: z.enum(['open', 'check']), token }).strict(),
 ])
 export type Locator = string | { path: string }
 type Permit = {
   profile_path: string | null
+  enabled?: number
+  epoch?: string
   token: string
   space: string
   recipient: string
@@ -49,7 +58,7 @@ const key = (id: string) => 'career-' + id
 async function active(db: D1Database, space: string) {
   const rows = await db
     .prepare(
-      "SELECT token,recipient,expires,target,profile_path FROM invites WHERE space=? AND target GLOB 'career:*' AND expires>? ORDER BY rowid DESC",
+      "SELECT token,recipient,expires,target,profile_path,activity IS NOT NULL AS enabled FROM invites WHERE space=? AND target GLOB 'career:*' AND expires>? ORDER BY rowid DESC",
     )
     .bind(space, Date.now())
     .all<Permit>()
@@ -62,13 +71,14 @@ async function active(db: D1Database, space: string) {
       expires: g.expires,
       roles: choice?.roles.length ?? 0,
       concierge: choice?.concierge,
+      insights: g.enabled ? true : undefined,
     }
   })
 }
 export async function manage(
   db: D1Database,
   actor: Actor,
-  r: Exclude<Request, { action: 'open' | 'check' }>,
+  r: Exclude<Request, { action: 'open' | 'check' | 'insights' | 'disableInsights' }>,
 ): Promise<Desk> {
   const sample = r.action === 'desk' && r.mode === 'sample'
   const space = partition(actor.userId, sample ? 'sample' : 'personal')
@@ -85,6 +95,7 @@ export async function manage(
   if (r.version !== version) throw new Conflict()
   check(approvedCopy(source, r.selection), 'Review the selected roles and stories again.')
   check(links.length < 25, 'Revoke a link before creating another. You can have 25 active links.')
+  check(!r.insights || !!r.slug, 'Choose a profile URL name first.')
   // The URL is a locator. Generate its suffix independently of the private grant ID.
   const path = r.slug
     ? r.slug + '-' + crypto.randomUUID().replaceAll('-', '').slice(-16)
@@ -103,6 +114,7 @@ export async function manage(
       space,
       token: key(id),
       path,
+      activity: r.insights ? emptyActivity() : undefined,
       recipient: r.recipient,
       target: prefix + JSON.stringify(r.selection),
       expires,
@@ -119,6 +131,7 @@ export async function manage(
         path,
         roles: r.selection.roles.length,
         concierge: r.selection.concierge,
+        insights: r.insights || undefined,
       },
       ...links,
     ],
@@ -129,7 +142,7 @@ function permit(db: D1Database, actor: Actor, id: Locator) {
   const value = typeof id === 'string' ? key(id) : id.path
   return db
     .prepare(
-      'SELECT * FROM invites WHERE ' +
+      "SELECT token,space,target,expires,recipient,json_extract(activity,'$.epoch') AS epoch FROM invites WHERE " +
         column +
         "=? AND target GLOB 'career:*' AND expires>? AND (recipient=? OR space=?)",
     )
@@ -157,6 +170,11 @@ export async function openProfile(
   if (!selected) return null
   const { data } = await load(db, grant.space)
   const copy = approvedCopy(careerSource(data), selected)
-  if (!copy || (await permit(db, actor, id))?.token !== grant.token) return null
-  return { copy, expires: grant.expires, concierge: selected.concierge }
+  const checked = await permit(db, actor, id)
+  if (!copy || checked?.token !== grant.token) return null
+  const activityEpoch =
+    typeof id !== 'string' && checked.space !== partition(actor.userId, 'personal')
+      ? checked.epoch || undefined
+      : undefined
+  return { copy, expires: grant.expires, concierge: selected.concierge, activityEpoch }
 }

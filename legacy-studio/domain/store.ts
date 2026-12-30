@@ -47,6 +47,7 @@ type Permit = {
   space: string
   expires: number
   path?: string
+  activity?: string
 }
 export async function commit(
   db: D1Database,
@@ -252,13 +253,14 @@ export async function commit(
   if (permit)
     statements.push(
       q(
-        'INSERT INTO invites(token,space,target,recipient,expires,profile_path) VALUES(?,?,?,?,?,?)',
+        'INSERT INTO invites(token,space,target,recipient,expires,profile_path,activity) VALUES(?,?,?,?,?,?,?)',
         permit.token,
         space,
         permit.target,
         permit.recipient,
         permit.expires,
         permit.path ?? null,
+        permit.activity ?? null,
       ),
     )
   try {

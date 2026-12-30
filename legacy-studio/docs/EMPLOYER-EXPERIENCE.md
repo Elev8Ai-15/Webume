@@ -22,6 +22,10 @@ In Sample mode, open `/employer?mode=sample`. Try the following with the origina
 
 The hosting audience is a separate prerequisite. In an owner-only deployment, only the owner can test the hosted view. A link cannot invite someone to the site or grant them membership. Do not broaden access to the full studio just to test a link. The automated journey uses isolated identities and disposable storage.
 
+## Optional activity sharing
+
+For a new Personal link, **Offer optional activity sharing** makes the choice available to its named reader. The option starts unchecked. Opening the link, browsing privately or using an older link creates no activity report for that visit. See [Employer insights](EMPLOYER-INSIGHTS.md) for the invitation filter, counting rules and erasure controls.
+
 ## How it works
 
 - `POST /api/employer` requires the signed-in identity, a JSON request and the employer action header. Sample and Personal use separate partitions. Only the caller can issue or revoke links from their own Personal workspace. The server constructs the view from stored records. A client cannot supply a different owner or replacement content.

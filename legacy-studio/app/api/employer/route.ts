@@ -3,7 +3,8 @@ import { z } from 'zod'
 import { getChatGPTUser } from '../../chatgpt-auth'
 import { readAction, RequestProblem, send } from '../request'
 import { employerRequest, manage, openProfile, conciergeActive } from '@/domain/employer-store'
-import { Conflict } from '@/domain/store'
+import { Conflict, partition } from '@/domain/store'
+import { insights } from '@/domain/activity-store'
 import { Problem } from '@/domain/studio'
 export const dynamic = 'force-dynamic'
 export async function POST(req: Request) {
@@ -14,6 +15,19 @@ export async function POST(req: Request) {
     const db = env.DB
     if (!db) return send({ message: 'Profile storage is unavailable.' }, 503)
     const action = employerRequest.parse(await readAction(req, 'employer'))
+    if (action.action === 'insights' || action.action === 'disableInsights') {
+      if (action.action === 'disableInsights') {
+        const change = await db
+          .prepare(
+            "UPDATE invites SET activity=NULL WHERE space=? AND profile_path=? AND target GLOB 'career:*' AND activity IS NOT NULL AND expires>?",
+          )
+          .bind(partition(user.userId, 'personal'), action.path, Date.now())
+          .run()
+        if (!change.meta.changes)
+          return send({ message: 'This link changed. Refresh your insights.' }, 409)
+      }
+      return send(await insights(db, user))
+    }
     if (action.action === 'check') {
       return (await conciergeActive(db, user, action.token))
         ? send({ active: true })

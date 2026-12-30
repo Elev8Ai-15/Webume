@@ -16,6 +16,8 @@ import {
   manage as employerDesk,
   openProfile,
 } from '../domain/employer-store.ts'
+import { activityRequest, recordActivity, insights } from '../domain/activity-store.ts'
+import { combine, utcDay, sampleReports } from '../domain/activity.ts'
 import { studioBoundary } from '../domain/studio-access.ts'
 import {
   profileUrl,
@@ -804,6 +806,168 @@ test('Gateway enforces explicit membership on top of visitor authentication, inc
     studioBoundary(request('/employer?view=shared', other.email, 'POST'), actor.email).status,
     403,
   )
+})
+async function activityFixture(t, opts = {}) {
+  const db = await dbTest(t)
+  await apply(db, actor, 'personal', 0, {
+    type: 'import',
+    data: src.profile,
+    chapters: src.chapters,
+  })
+  const original = await employerDesk(db, actor, { action: 'desk', mode: 'personal' })
+  const desk = await employerDesk(
+    db,
+    actor,
+    grantRequest(original, { slug: 'experience', insights: true, ...opts }),
+  )
+  const { path, token } = desk.links[0]
+  const open = () => openProfile(db, other, { path })
+  const shared = await open()
+  const epoch = shared.activityEpoch
+  const visit = crypto.randomUUID()
+  const start = { action: 'begin', path, epoch, visit, consent: true }
+  const item = { action: 'explore', path, epoch, visit, kind: 'role', index: 0 }
+  const erase = { action: 'erase', path, epoch, confirm: true }
+  const send = (body, who = other) => recordActivity(db, who, activityRequest.parse(body))
+  const read = () => insights(db, actor)
+  return { db, desk, path, token, shared, start, item, erase, send, open, read }
+}
+
+test('Insights are optional, private and available only to the intended account on a new link', async (t) => {
+  const { db, desk, path, token, open, read } = await activityFixture(t, { insights: false })
+  assert.equal((await open()).activityEpoch, undefined)
+  assert.equal((await openProfile(db, other, token)).activityEpoch, undefined)
+  assert.deepEqual(await read(), [])
+  assert.equal(
+    await recordActivity(db, other, {
+      action: 'begin',
+      path,
+      epoch: crypto.randomUUID(),
+      visit: crypto.randomUUID(),
+      consent: true,
+    }),
+    false,
+  )
+  await assert.rejects(employerDesk(db, actor, grantRequest(desk, { insights: true })))
+  const added = await employerDesk(db, actor, grantRequest(desk, { insights: true, slug: 'new' }))
+  const latest = { path: added.links[0].path }
+  assert((await openProfile(db, other, latest)).activityEpoch)
+  assert.equal((await openProfile(db, actor, latest)).activityEpoch, undefined)
+  assert.equal((await openProfile(db, other, added.links[0].token)).activityEpoch, undefined)
+  assert.equal((await read())[0].visits, 0)
+  assert.deepEqual(await insights(db, other), [])
+})
+
+test('Insights reject free text, missing consent, unexpected activity and requests outside the selected copy', async (t) => {
+  const { start, item, erase, send, read, shared } = await activityFixture(t)
+  for (const input of [
+    { ...start, consent: false },
+    { ...start, consent: undefined },
+    { ...item, index: -1 },
+    { ...item, kind: 'question' },
+    { ...item, question: 'private words' },
+    { ...start, email: other.email },
+    { ...erase, confirm: false },
+  ])
+    assert(!activityRequest.safeParse(input).success)
+  assert.equal(await send(item), false)
+  assert.equal(await send(start, actor), false)
+  assert.equal(await send(start, { ...actor, email: other.email }), false)
+  assert.equal(await send(start, { userId: 'z', email: 'z@example.org' }), false)
+  assert.equal(await send(start), true)
+  assert.equal(await send({ ...item, index: shared.copy.chapters.length }), false)
+  assert.equal(await send({ ...item, kind: 'skill', index: skillMap(shared.copy).length }), false)
+  assert.equal(await send({ ...item, visit: crypto.randomUUID() }), false)
+  assert.equal(await send(erase, actor), false)
+  assert.equal((await read())[0].explored, 0)
+})
+
+test('Insights deduplicate retry and parallel selections, sort counts and keep identifiers private', async (t) => {
+  const { db, desk, path, shared, start, item, send, read } = await activityFixture(t)
+  const choices = skillMap(shared.copy)
+  const skill = choices.findIndex((s) => s.roles.length)
+  assert(skill >= 0)
+  assert.deepEqual(await Promise.all([send(start), send(start)]), [true, true])
+  const pick = { ...item, kind: 'skill', index: skill }
+  assert.deepEqual(await Promise.all([send(pick), send(item), send(item)]), [true, true, true])
+  const next = { ...start, visit: crypto.randomUUID() }
+  await send(next)
+  await send({ ...item, visit: next.visit })
+  const [row] = await read()
+  assert.equal(row.visits, 2)
+  assert.equal(row.explored, 2)
+  assert.deepEqual(row.roles, [
+    { name: shared.copy.chapters[0].role + ' · ' + shared.copy.chapters[0].company, count: 2 },
+  ])
+  assert.deepEqual(row.skills, [{ name: choices[skill].name, count: 1 }])
+  assert.equal(
+    row.days.reduce((n, d) => n + d.count, 0),
+    2,
+  )
+  assert(!JSON.stringify(row).includes(start.visit))
+  assert(!JSON.stringify(row).includes(start.epoch))
+  assert.equal((await load(db, partition(actor.userId, 'personal'))).version, desk.version)
+  const raw = await db
+    .prepare('SELECT activity FROM invites WHERE profile_path=?')
+    .bind(path)
+    .first('activity')
+  assert.doesNotMatch(raw, /example.org|Meridian|Northline|question|transcript|coach|audio/i)
+  assert(!raw.includes(shared.copy.profile.name))
+})
+
+test('Insights erasure wins over delayed writes and stale consent, even across tabs', async (t) => {
+  const { send, read, open, start, item, erase } = await activityFixture(t)
+  await send(start)
+  const [ok] = await Promise.all([send(erase), send(item)])
+  assert.equal(ok, true)
+  assert.equal(await send(item), false)
+  assert.equal(await send(start), false)
+  assert.equal((await read())[0].visits, 0)
+  const epoch = (await open()).activityEpoch
+  assert(epoch && epoch !== start.epoch)
+  assert(await send({ ...start, epoch, visit: crypto.randomUUID() }))
+  assert.equal(await send(erase), false)
+  assert.equal((await read())[0].visits, 1)
+})
+
+test('Insights disappear with revocation, profile changes, expiry and workspace erasure', async (t) => {
+  for (const reason of ['revoke', 'edit', 'expire', 'clear']) {
+    const { db, desk, path, token, send, start, item, read } = await activityFixture(t)
+    await send(start)
+    if (reason === 'revoke') await employerDesk(db, actor, { action: 'revoke', token })
+    if (reason === 'edit')
+      await apply(db, actor, 'personal', desk.version, {
+        type: 'profile',
+        data: { ...src.profile, name: 'Updated author' },
+      })
+    if (reason === 'expire')
+      await db
+        .prepare('UPDATE invites SET expires=? WHERE profile_path=?')
+        .bind(Date.now() - 1, path)
+        .run()
+    if (reason === 'clear')
+      await apply(db, actor, 'personal', desk.version, { type: 'clear', confirm: 'CLEAR' })
+    assert.equal(await send(item), false, reason)
+    assert.deepEqual(await read(), [], reason)
+    assert.equal(
+      await db.prepare('SELECT count(*) FROM invites WHERE activity IS NOT NULL').first('count(*)'),
+      0,
+    )
+  }
+})
+
+test('Insights sample totals combine active invitations across a UTC calendar boundary', () => {
+  const now = Date.UTC(2026, 0, 1, 0, 1)
+  const copy = project(careerSource(src), initialSelection(careerSource(src)))
+  const rows = sampleReports(copy, now),
+    all = combine(rows)
+  assert.equal(rows.length, 3)
+  assert.equal(all.visits, 12)
+  assert.equal(all.explored, 10)
+  assert.equal(all.days.find((d) => d.name === utcDay(now)).count, 1)
+  assert(all.days.some((d) => d.name === '2025-12-31'))
+  assert.equal(combine([]).visits, 0)
+  assert(all.roles.every((r) => r.count <= all.explored))
 })
 test('D1 first save, reload, sample isolation, stale edit, concurrent edit, erasure', async (t) => {
   const db = await dbTest(t),

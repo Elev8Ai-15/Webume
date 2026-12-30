@@ -1,8 +1,10 @@
 # Webume | Legacy Intelligence
 
-Private pilot studio for preserving the expertise behind a career. Read docs/PLAN.md for the design, docs/OPERATIONS.md for the architecture and integration/webume/README.md for the optional source-side export route. This standalone v24 app has its own dependency lock, build and test commands. Run them inside the legacy-studio directory. The original Webume application remains at the repository root.
+Private pilot studio for preserving the expertise behind a career. Read docs/PLAN.md for the design, docs/OPERATIONS.md for the architecture and integration/webume/README.md for the optional source-side export route. This standalone v25 app has its own dependency lock, build and test commands. Run them inside the legacy-studio directory. The original Webume application remains at the repository root.
 
 ## Try it
+
+- Open **Employer profile → Employer insights** to explore the sample dashboard or visit `/employer?mode=sample&insights=1`. In Personal, offer optional activity sharing when creating a new link. Readers can decline and still see the entire selected profile. See [Phase 25 employer insights](docs/EMPLOYER-INSIGHTS.md).
 
 - Open **Employer profile → Preview entrance → Open profile** to try a private invitation without issuing one. In Personal, use **Customize → Preview selection → Share profile** to create an expiring link for one account. The site must separately admit the visitor. See the [Phase 24 access and stabilization audit](docs/EMPLOYER-GATEWAY-AUDIT.md).
 
@@ -45,7 +47,7 @@ Run `npm run verify` after installing dependencies for the complete automated ch
 
 ## Portable development setup
 
-Use Node.js 24, npm and a modern browser. Unzip first. In the directory containing package.json run the following commands in order. Apply both migrations to a fresh local database. If the database already has the original tables, apply only the missing migration.
+Use Node.js 24, npm and a modern browser. Unzip first. In the directory containing package.json run the following commands in order. Apply the migrations in order to a fresh local database. For an existing database, run only the missing migrations.
 
 ```sh
 npm ci
@@ -56,6 +58,7 @@ npm run test:worker
 npm run test:journey
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_slow_spiral.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0001_profile_gateway.sql
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0002_profile_activity.sql
 npm run dev
 ```
 

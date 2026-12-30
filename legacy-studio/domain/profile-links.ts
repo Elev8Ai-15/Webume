@@ -25,10 +25,16 @@ export type LinkInfo = {
   recipient: string
   expires: number
   roles: number
+  insights?: boolean
   concierge?: boolean
 }
 export type Desk = { source: Source; links: LinkInfo[]; version: number }
-export type Shared = { copy: EmployerCopy; expires: number; concierge?: boolean }
+export type Shared = {
+  copy: EmployerCopy
+  expires: number
+  concierge?: boolean
+  activityEpoch?: string
+}
 export const prefix = 'career:'
 export const pathName = z
   .string()

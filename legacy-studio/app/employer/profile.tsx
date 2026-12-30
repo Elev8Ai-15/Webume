@@ -15,6 +15,7 @@ import {
 } from '@/domain/profile-links'
 import { Modal } from '../shared'
 import Explore from './explore'
+import Insights from './insights'
 import { Receiver, Framing, expiry, Invitation } from './receiver'
 
 async function request<T>(action: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
@@ -183,6 +184,7 @@ function Share({
   const [recipient, address] = useState(''),
     [slug, rename] = useState(() => suggestedName(desk.source.profile.name)),
     [days, duration] = useState(14),
+    [offer, enable] = useState(false),
     [consent, approve] = useState(false)
   const [saving, working] = useState(false),
     [error, warn] = useState(''),
@@ -227,7 +229,16 @@ function Share({
       const result = await request<Desk>(
         token
           ? { action: 'revoke', token }
-          : { action: 'issue', version: desk.version, recipient, slug, days, selection, consent },
+          : {
+              action: 'issue',
+              version: desk.version,
+              recipient,
+              slug,
+              days,
+              selection,
+              consent,
+              insights: offer,
+            },
       )
       // Never approve an unseen revision after an unrelated tab changed this preview.
       if (token && desk.version !== result.version) {
@@ -236,6 +247,7 @@ function Share({
       } else update(result)
       approve(false)
       address('')
+      enable(false)
       confirmRevoke('')
       announce(token ? 'Link revoked.' : 'Link created. Copy it below. No email was sent.')
     } catch (e) {
@@ -333,6 +345,23 @@ function Share({
                 </label>
                 <label className="check">
                   <input
+                    type="checkbox"
+                    checked={offer}
+                    onChange={(e) => {
+                      enable(e.target.checked)
+                      approve(false)
+                    }}
+                  />
+                  <span>
+                    Offer optional activity sharing
+                    <small>
+                      Only if the employer agrees, show their visit day, roles opened and skills
+                      selected in Employer insights. They can browse privately and erase activity.
+                    </small>
+                  </span>
+                </label>
+                <label className="check">
+                  <input
                     required
                     type="checkbox"
                     checked={consent}
@@ -388,7 +417,8 @@ function Share({
                   : l.concierge
                     ? 'Concierge on'
                     : 'Concierge off'}{' '}
-                · Expires {expiry(l.expires)}
+                · {l.insights ? 'Optional activity sharing' : 'Activity off'} · Expires{' '}
+                {expiry(l.expires)}
               </small>
               <input
                 aria-label={'Link for ' + l.recipient}
@@ -433,9 +463,29 @@ function Owner({ initial, mode }: { initial: Desk; mode: Mode }) {
   const [modal, show] = useState<'customize' | 'share' | ''>('')
   const close = () => show('')
   const [entrance, preview] = useState(false)
+  const [report, showReport] = useState(
+    () => new URLSearchParams(location.search).get('insights') === '1',
+  )
+  function switchReport(on: boolean) {
+    const url = new URL(location.href)
+    if (on) url.searchParams.set('insights', '1')
+    else url.searchParams.delete('insights')
+    history.replaceState(history.state, '', url)
+    showReport(on)
+    window.scrollTo(0, 0)
+  }
   const path = '/?mode=' + mode + '#career'
   const copy = project(desk.source, selection)
   const ready = !!copy.profile.name && !!copy.chapters.length
+  if (report)
+    return (
+      <Insights
+        sample={mode === 'sample'}
+        source={desk.source}
+        request={request}
+        back={() => switchReport(false)}
+      />
+    )
   if (entrance)
     return (
       <Invitation preview={{ copy, concierge: selection.concierge }} back={() => preview(false)} />
@@ -450,6 +500,9 @@ function Owner({ initial, mode }: { initial: Desk; mode: Mode }) {
           {mode === 'sample' ? 'Sample preview' : 'Private preview'}
         </span>
         <div className="actions">
+          <button className="link" onClick={() => switchReport(true)}>
+            Employer insights
+          </button>
           {ready && (
             <button
               className="link"

@@ -424,6 +424,7 @@ test('compiled Worker enforces the request boundary and persists a sample throug
       days: 7,
       consent: true,
       slug: 'my-career',
+      insights: true,
       selection: {
         title: true,
         summary: false,
@@ -494,6 +495,52 @@ test('compiled Worker enforces the request boundary and persists a sample throug
     /example\.org|"id"|"token"|"space"|"recipient"|"interviews"|"cases"/,
   )
   assert.deepEqual(await (await reader(verify)).json(), { active: true })
+  const report25 = { action: 'insights' }
+  const stop25 = { action: 'disableInsights', path: link.path, confirm: true }
+  const opted = {
+    action: 'begin',
+    consent: true,
+    path: link.path,
+    epoch: details.activityEpoch,
+    visit: crypto.randomUUID(),
+  }
+  const selection25 = {
+    action: 'explore',
+    kind: 'role',
+    index: 0,
+    path: link.path,
+    epoch: details.activityEpoch,
+    visit: opted.visit,
+  }
+  assert(details.activityEpoch)
+  assert.equal((await reader(opted, {})).status, 401)
+  assert.equal((await reader(opted, other)).status, 404)
+  assert.equal((await reader(opted, candidate)).status, 404)
+  assert.equal((await reader(opted, viewer, { origin: 'https://other.example.org' })).status, 403)
+  assert.equal((await reader({ ...opted, consent: false })).status, 400)
+  assert.equal((await reader({ ...selection25, question: 'private' })).status, 400)
+  assert.equal((await reader(selection25)).status, 404)
+  assert.equal((await employer(report25, viewer)).status, 403)
+  assert.equal((await employer({ ...report25, owner: 'viewer' }, candidate)).status, 400)
+  assert.equal((await employer({ ...stop25, confirm: false }, candidate)).status, 400)
+  assert.equal((await employer(stop25)).status, 409)
+  assert.equal((await reader(opted)).status, 200)
+  assert.equal((await reader(selection25)).status, 200)
+  const activity25 = await employer(report25, candidate)
+  assert.equal(activity25.headers.get('cache-control'), 'private, no-store')
+  const reports25 = await activity25.json()
+  assert.equal(reports25.length, 1)
+  assert.equal(reports25[0].visits, 1)
+  assert.equal(reports25[0].roles.length, 1)
+  assert.equal(reports25[0].skills.length, 0)
+  assert.equal((await reader({ ...selection25, kind: 'skill' })).status, 404)
+  assert(!JSON.stringify(reports25).includes(opted.visit))
+  assert.deepEqual(await (await employer(report25)).json(), [])
+  assert.deepEqual(await (await employer(stop25, candidate)).json(), [])
+  assert.equal((await reader(opted)).status, 404)
+  const stopped = await (await reader(open)).json()
+  assert.equal(stopped.activityEpoch, undefined)
+  assert.equal(stopped.copy.profile.name, 'Gateway fixture')
   // Check the entire private API surface while the guest holds a valid link.
   const routes = readdirSync('app/api', { recursive: true }).filter(
     (p) => p.endsWith('/route.ts') && p !== 'reader/route.ts',

@@ -1,10 +1,11 @@
 import { env } from 'cloudflare:workers'
+import { recordActivity } from '@/domain/activity-store'
 import { getChatGPTUser } from '../../chatgpt-auth'
 import { readAction, RequestProblem, send } from '../request'
 import { conciergeActive, openProfile, readerRequest } from '@/domain/employer-store'
 
 export const dynamic = 'force-dynamic'
-// Read only. No studio commands, workspace queries or caller-supplied identity.
+// Readers can opt in to limited activity counts. No studio commands or caller-supplied identity.
 export async function POST(req: Request) {
   try {
     const user = await getChatGPTUser()
@@ -12,8 +13,13 @@ export async function POST(req: Request) {
     if (!env.DB) return send({ message: 'Profile storage is unavailable.' }, 503)
     const result = readerRequest.safeParse(await readAction(req, 'reader'))
     if (!result.success) return send({ message: 'Use the complete link from the candidate.' }, 400)
-    const r = result.data,
-      locator = 'path' in r ? { path: r.path } : r.token
+    const r = result.data
+    if ('epoch' in r) {
+      return (await recordActivity(env.DB, user, r))
+        ? send({ ok: true })
+        : send({ message: 'Activity sharing is unavailable.' }, 404)
+    }
+    const locator = 'path' in r ? { path: r.path } : r.token
     const body =
       r.action === 'check'
         ? (await conciergeActive(env.DB, user, locator))

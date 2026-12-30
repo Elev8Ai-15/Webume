@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react'
 import { LockKeyhole, ShieldCheck, BookOpen, Link2, X } from 'lucide-react'
 import { pastedPath, type Shared } from '@/domain/profile-links'
 import Explore from './explore'
+import Reading from './reader-activity'
 export const expiry = (n: number) =>
   new Date(n).toLocaleString('en-US', {
     month: 'short',
@@ -341,8 +342,10 @@ export function Receiver({
           Close profile
         </button>
       </div>
-      <Explore
-        key={key}
+      <Reading
+        key={key + (viewer.activityEpoch || '')}
+        path={'path' in link ? link.path : undefined}
+        epoch={viewer.activityEpoch}
         copy={viewer.copy}
         concierge={viewer.concierge}
         verify={async (signal) => {

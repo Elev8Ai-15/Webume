@@ -30,6 +30,7 @@ export const invites = sqliteTable(
     recipient: text('recipient').notNull(),
     expires: integer('expires').notNull(),
     profilePath: text('profile_path'),
+    activity: text('activity'),
   },
   (t) => [
     index('by_owner').on(t.space, t.target),

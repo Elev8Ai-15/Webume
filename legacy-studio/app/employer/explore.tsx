@@ -10,6 +10,7 @@ import {
   MessagesSquare,
   BookOpen,
 } from 'lucide-react'
+import type { Interest } from '@/domain/activity'
 import type { EmployerCopy } from '@/domain/stories'
 import { askCareer, chronology, period, skillMap, type Passage } from '@/domain/career-guide'
 import { StoryExcerpt } from '../career'
@@ -105,10 +106,12 @@ export default function Explore({
   copy,
   concierge,
   verify,
+  onInterest,
 }: {
   copy: EmployerCopy
   concierge?: boolean
   verify?: Verify
+  onInterest?: (item: Interest) => void
 }) {
   const [filter, pick] = useState(''),
     [oldest, reverse] = useState(false)
@@ -122,7 +125,10 @@ export default function Explore({
   function visit(p: Passage) {
     pick('')
     const i = p.chapter
-    if (i !== null) expand((prev) => (prev.includes(i) ? prev : [...prev, i]))
+    if (i !== null) {
+      expand((prev) => (prev.includes(i) ? prev : [...prev, i]))
+      onInterest?.({ kind: 'role', index: i })
+    }
     window.setTimeout(
       () =>
         jump(
@@ -182,12 +188,15 @@ export default function Explore({
                     All roles
                   </button>
                 )}
-                {topics.map((t) =>
+                {topics.map((t, index) =>
                   t.roles.length ? (
                     <button
                       key={t.name}
                       aria-pressed={selected === t}
-                      onClick={() => pick(selected === t ? '' : t.name)}
+                      onClick={() => {
+                        if (selected !== t) onInterest?.({ kind: 'skill', index })
+                        pick(selected === t ? '' : t.name)
+                      }}
                     >
                       {t.name} <span>{t.roles.length}</span>
                     </button>
@@ -248,7 +257,10 @@ export default function Explore({
                         className="cg-toggle"
                         aria-expanded={active}
                         aria-controls={id + '-details'}
-                        onClick={() => expand(active ? open.filter((n) => n !== i) : [...open, i])}
+                        onClick={() => {
+                          if (!active) onInterest?.({ kind: 'role', index: i })
+                          expand(active ? open.filter((n) => n !== i) : [...open, i])
+                        }}
                       >
                         {head}
                         <ChevronDown size={20} />

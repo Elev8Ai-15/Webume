@@ -728,3 +728,331 @@
     width: 100%;
   }
 }
+
+/* Employer insights */
+.ia .cg-hero .cg-width {
+  padding-block: clamp(2.2rem, 4.2vw, 3.7rem);
+}
+.ia .cg-hero h1 {
+  font-size: clamp(2.8rem, 5vw, 4.65rem);
+  line-height: 1.06;
+  max-width: none;
+}
+.ia .cg-hero p {
+  color: #e0e7ef;
+  margin-top: 1rem;
+  max-width: 35rem;
+  font-size: 1.04rem;
+}
+.ia-content {
+  display: grid;
+  gap: 1.65rem;
+  grid-template-columns: minmax(0, 1fr);
+  padding-top: 2rem;
+}
+.ia-content [role='status']:empty,
+.ia-choice [role='status']:empty {
+  display: none;
+}
+.ia-content p,
+.ia-choice p {
+  color: #bdcbe0;
+  line-height: 1.62;
+}
+.ia-content h2 {
+  font: 400 clamp(1.35rem, 2vw, 1.7rem)/1.22 var(--serif);
+  letter-spacing: -0.025em;
+}
+.ia-scope,
+.ia-scope label,
+.ia-week > div,
+.ia-week ol {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.ia-scope {
+  flex-wrap: wrap;
+}
+.ia-scope p,
+.ia-week span {
+  font-size: 0.91rem;
+}
+.ia-scope label {
+  flex-direction: row;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--muted);
+}
+.ia-scope label span {
+  display: block;
+  position: relative;
+  min-width: 0;
+}
+.ia-scope select {
+  appearance: none;
+  margin: 0;
+  max-width: 100%;
+  padding-right: 2.7rem;
+  text-overflow: ellipsis;
+}
+.ia-scope svg {
+  position: absolute;
+  right: 0.85rem;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.ia-summary,
+.ia-boards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2rem;
+}
+.ia-summary {
+  align-items: center;
+  background: linear-gradient(120deg, #14243a, #0e1b2d);
+  padding: clamp(1.2rem, 2.5vw, 2.3rem);
+  border: 1px solid #293e54;
+  border-radius: var(--r);
+}
+.ia-summary dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+}
+.ia-summary dl > div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: end;
+  gap: 0.7rem;
+  padding-inline: clamp(0.7rem, 1.5vw, 1.5rem);
+  border-left: 1px solid #34455a;
+}
+.ia-summary dl > div:first-child {
+  border: 0;
+  padding-left: 0;
+}
+.ia-summary dt {
+  font-size: 0.92rem;
+  min-height: 2.9rem;
+  color: #d1dbe9;
+  line-height: 1.38;
+}
+.ia-summary dd {
+  margin: 0;
+  font: 400 clamp(2.5rem, 4.2vw, 4rem)/1 var(--serif);
+  font-variant-numeric: tabular-nums;
+  color: var(--gold);
+}
+.ia-summary dd span {
+  font:
+    400 1rem DM,
+    sans-serif;
+  color: var(--muted);
+}
+.ia-content ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ia-week > div {
+  color: var(--muted);
+}
+.ia-week > div h2 {
+  color: var(--fg);
+  font-size: 1.32rem;
+}
+.ia-week ol {
+  gap: 4px;
+  margin-top: 0.65rem;
+  text-align: center;
+}
+.ia-week li {
+  flex: 1;
+}
+.ia-week li div {
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  flex-direction: column;
+  gap: 5px;
+  height: 98px;
+  border-bottom: 1px solid #425266;
+}
+.ia-week b {
+  font-size: 0.94rem;
+  font-weight: 500;
+}
+.ia-week i {
+  background: linear-gradient(#f4d8a5, #bc9256);
+  border-radius: 4px 4px 0 0;
+  width: min(54%, 38px);
+}
+.ia-week time {
+  display: block;
+  color: #bdcbe0;
+  font-size: 0.85rem;
+  margin-top: 8px;
+}
+.ia-boards {
+  gap: clamp(1.7rem, 6vw, 6rem);
+  padding-top: 0.65rem;
+}
+.ia-rank h2 {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 0.9rem;
+}
+.ia-rank li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  overflow-wrap: anywhere;
+  margin-top: 1.15rem;
+}
+.ia-rank b,
+.ia-empty svg,
+.ia-policy svg,
+.ia-choice svg {
+  color: var(--gold);
+}
+.ia-rank li div {
+  grid-column: 1/-1;
+  background: #24344a;
+}
+.ia-rank li div,
+.ia-rank li i {
+  height: 5px;
+  border-radius: 8px;
+}
+.ia-rank li i {
+  display: block;
+  background: var(--gold);
+}
+.ia-rank:last-child li i {
+  background: #8dcfc7;
+}
+.ia-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.ia-policy,
+.ia-choice .cg-width {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+  padding-block: 1.45rem;
+}
+.ia-policy {
+  border-top: 1px solid var(--line);
+}
+.ia-policy p,
+.ia-empty p,
+.ia-rank p,
+.ia-rank .link {
+  margin-top: 0.9rem;
+}
+.ia-policy .actions,
+.ia-policy .link,
+.ia-empty .actions {
+  margin-top: 1.2rem;
+}
+.ia-empty {
+  max-width: 42rem;
+  margin-block: 2rem;
+}
+.ia-empty svg {
+  margin-bottom: 1rem;
+}
+.ia-choice {
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+}
+.ia-choice .cg-width {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+}
+.ia-choice p {
+  margin-top: 0.35rem;
+  max-width: 51rem;
+}
+.ia-choice [role='status'] {
+  display: block;
+  color: var(--gold);
+  margin-top: 8px;
+}
+.ia-choice .actions {
+  max-width: 18rem;
+}
+@media (max-width: 960px) {
+  .ia-summary,
+  .ia-choice .cg-width {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ia-choice .cg-width > svg {
+    display: none;
+  }
+  .ia-choice .actions {
+    max-width: none;
+  }
+  .ia-summary dl > div {
+    padding-inline: 1.1rem;
+  }
+}
+@media (max-width: 680px) {
+  .ia-boards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ia .cg-hero h1 em {
+    display: block;
+  }
+  .ia .cg-bar {
+    gap: 0.8rem;
+  }
+  .ia-scope label {
+    align-items: start;
+    flex-direction: column;
+    width: 100%;
+    gap: 7px;
+  }
+  .ia-scope label span,
+  .ia-scope select {
+    width: 100%;
+  }
+  .ia-summary dl > div {
+    padding-inline: 0.6rem;
+  }
+  .ia-summary dl > div:last-child {
+    padding-right: 0;
+  }
+  .ia-summary dt,
+  .ia-week time,
+  .ia-summary dd span {
+    font-size: 0.875rem;
+  }
+  .ia-summary dd {
+    font-size: 2.35rem;
+  }
+  .ia-week time {
+    line-height: 1.3;
+  }
+  .ia-summary {
+    gap: 1.4rem;
+    padding: 1rem;
+  }
+  .ia-summary dl > div {
+    justify-content: flex-end;
+  }
+  .ia-policy {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ia-policy p {
+    overflow-wrap: anywhere;
+  }
+}
