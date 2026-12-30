@@ -7,6 +7,9 @@ See docs/REVENUE.md for account scope, the optional Stripe sandbox, reconciliati
 See docs/PARTNERS.md for organization accounts, named membership, reviewer checks, license controls, historical ticket comparisons and access tests. The original individual command guide below describes the separate studio workflow.
 
 ## Boundary
+
+The [employer gateway](EMPLOYER-GATEWAY-AUDIT.md) separates site visitors from studio members. Set the server-side `WEBUME_STUDIO_ACCOUNTS` list before deploying. Include the owner and any approved studio users who need team, invitation or review tools. Keep employer-only accounts out of this list. A blank list closes the studio. Host admission and the app’s record-level permissions remain separate checks.
+
 The hosted app expects the private platform to supply authenticated user ID and email. In development only, an anonymous preview uses session storage after the API returns 401. No browser fallback may post to a different owner's store. Never self-host the Worker on an origin where the public can supply those headers. Replace the trust adapter with a server-verified session first.
 
 ## Wire contract

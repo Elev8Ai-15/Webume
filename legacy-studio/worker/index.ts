@@ -1,3 +1,4 @@
+import { studioBoundary } from "../domain/studio-access";
 import { reconcileCommerce } from "../domain/live-payments";
 import type { RolloutSettings } from "../domain/rollout-services";
 import { scheduledChecks } from "../domain/reconciliation";
@@ -16,6 +17,12 @@ const worker = {
     }
   },
   fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
+    // Dev preview uses the local, tab-only sample when no identity is present.
+    if (!import.meta.env.DEV) {
+      const config = env as Cloudflare.Env & { WEBUME_STUDIO_ACCOUNTS?: string };
+      const blocked = studioBoundary(request, config.WEBUME_STUDIO_ACCOUNTS);
+      if (blocked) return blocked;
+    }
     let binding = ctx.props?.CONNECTORS;
     // Local preview emulates the same request-scoped capability. This branch and
     // the auxiliary service binding are absent from production builds.

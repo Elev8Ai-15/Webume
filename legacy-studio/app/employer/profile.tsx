@@ -1,27 +1,21 @@
 'use client'
 import { useState, useEffect } from 'react'
-import {
-  ArrowLeft,
-  Settings2,
-  Share2,
-  LockKeyhole,
-  ArrowRight,
-  Copy,
-  ExternalLink,
-} from 'lucide-react'
+import { ArrowLeft, Settings2, Share2, ArrowRight, Copy, ExternalLink } from 'lucide-react'
 import { sample, type Mode } from '@/domain/studio'
 import { careerSource } from '@/domain/stories'
 import {
   approvedCopy,
   initialSelection,
   project,
-  sharedPath,
+  profileUrl,
+  pathName,
+  suggestedName,
   type Selection,
   type Desk,
-  type Shared,
 } from '@/domain/profile-links'
 import { Modal } from '../shared'
 import Explore from './explore'
+import { Receiver, Framing, expiry, Invitation } from './receiver'
 
 async function request<T>(action: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
   const response = await fetch('/api/employer', {
@@ -50,41 +44,6 @@ function failure(e: unknown) {
   return e instanceof Error && e.message.length < 150
     ? e.message
     : 'Could not load the profile. Check your connection and retry.'
-}
-const expiry = (n: number) =>
-  new Date(n).toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZoneName: 'short',
-  })
-const logo = (
-  <span className="brand">
-    <span aria-hidden className="webume-logo" />
-    Webume
-  </span>
-)
-function Framing({ error }: { error: string }) {
-  return (
-    <main className="cg-width cg-wait">
-      {logo}
-      {error ? (
-        <>
-          <h1>Profile unavailable</h1>
-          <p role="alert">{error}</p>
-          <button className="btn ghost" onClick={() => location.reload()}>
-            Try again
-          </button>
-        </>
-      ) : (
-        <p role="status" aria-busy="true">
-          Checking profile access…
-        </p>
-      )}
-    </main>
-  )
 }
 function customizeCount(n: number) {
   return n === 1 ? '1 role' : n + ' roles'
@@ -219,16 +178,45 @@ function Share({
   desk: Desk
   selection: Selection
   close: () => void
-  update: (d: Desk) => void
+  update: React.Dispatch<React.SetStateAction<Desk>>
 }) {
   const [recipient, address] = useState(''),
+    [slug, rename] = useState(() => suggestedName(desk.source.profile.name)),
     [days, duration] = useState(14),
     [consent, approve] = useState(false)
-  const [busy, working] = useState(false),
+  const [saving, working] = useState(false),
     [error, warn] = useState(''),
     [message, announce] = useState(''),
     [confirm, confirmRevoke] = useState('')
-  const [stale, refresh] = useState(false)
+  const [stale, markStale] = useState(false)
+  const [requested, refresh] = useState<number | null>(desk.version)
+  const busy = saving || requested !== null
+  // Refresh permission summaries, never the underlying preview or its revision.
+  useEffect(() => {
+    if (requested === null) return
+    const controller = new AbortController()
+    const { signal } = controller
+    void request<Desk>({ action: 'desk', mode: 'personal' }, signal)
+      .then(({ version, links }) => {
+        if (signal.aborted) return
+        update((current) => ({ ...current, links }))
+        if (version !== requested) markStale(true)
+        confirmRevoke('')
+        approve(false)
+        warn('')
+        announce('Active links refreshed.')
+      })
+      .catch((e) => {
+        if (!signal.aborted) {
+          warn('Could not refresh active links. ' + failure(e))
+          announce('')
+        }
+      })
+      .finally(() => {
+        if (!signal.aborted) refresh(null)
+      })
+    return () => controller.abort()
+  }, [requested, update])
   const valid = approvedCopy(desk.source, selection)
   async function write(token?: string) {
     if (busy) return
@@ -239,11 +227,11 @@ function Share({
       const result = await request<Desk>(
         token
           ? { action: 'revoke', token }
-          : { action: 'issue', version: desk.version, recipient, days, selection, consent },
+          : { action: 'issue', version: desk.version, recipient, slug, days, selection, consent },
       )
       // Never approve an unseen revision after an unrelated tab changed this preview.
       if (token && desk.version !== result.version) {
-        refresh(true)
+        markStale(true)
         update({ ...desk, links: result.links })
       } else update(result)
       approve(false)
@@ -275,8 +263,8 @@ function Share({
     >
       <div className="cg-controls" aria-busy={busy}>
         <p>
-          Only you and the named account can open this link. It doesn’t grant site access. On an
-          owner-only site, only you can test it.
+          Only you and the named account can open this profile. The recipient also needs visitor
+          access to this site. Creating a link doesn’t invite them or grant studio access.
         </p>
         {stale ? (
           <p role="alert">Your profile changed. Reload to review it before sharing.</p>
@@ -289,54 +277,83 @@ function Share({
                 void write()
               }}
             >
-              <label>
-                Employer email
-                <input
-                  type="email"
-                  required
-                  autoComplete="off"
-                  maxLength={200}
-                  placeholder="name@company.com"
-                  value={recipient}
-                  onChange={(e) => {
-                    address(e.target.value)
-                    approve(false)
-                  }}
-                />
-              </label>
-              <label>
-                Link lifetime
-                <select
-                  value={days}
-                  onChange={(e) => {
-                    duration(Number(e.target.value))
-                    approve(false)
-                  }}
+              <fieldset disabled={busy}>
+                <label>
+                  Employer email
+                  <input
+                    type="email"
+                    required
+                    autoComplete="off"
+                    maxLength={200}
+                    placeholder="name@company.com"
+                    value={recipient}
+                    onChange={(e) => {
+                      address(e.target.value)
+                      approve(false)
+                    }}
+                  />
+                </label>
+                <label>
+                  Profile URL name
+                  <input
+                    required
+                    maxLength={36}
+                    spellCheck={false}
+                    autoComplete="off"
+                    value={slug}
+                    onChange={(e) => {
+                      rename(e.target.value.toLowerCase())
+                      approve(false)
+                    }}
+                    aria-invalid={!pathName.safeParse(slug).success}
+                  />
+                  <small>
+                    {pathName.safeParse(slug).success
+                      ? 'This name is visible in the URL. We add a unique ending to /p/' +
+                        slug +
+                        ' for each invitation.'
+                      : 'Use lowercase letters, numbers and single hyphens between words.'}
+                  </small>
+                </label>
+                <label>
+                  Link lifetime
+                  <select
+                    value={days}
+                    onChange={(e) => {
+                      duration(Number(e.target.value))
+                      approve(false)
+                    }}
+                  >
+                    {[7, 14, 30].map((n) => (
+                      <option key={n} value={n}>
+                        {n} days
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="check">
+                  <input
+                    required
+                    type="checkbox"
+                    checked={consent}
+                    onChange={(e) => approve(e.target.checked)}
+                  />
+                  <span>
+                    I reviewed the preview and approve sharing{' '}
+                    {customizeCount(selection.roles.length)} and {selection.stories.length}{' '}
+                    {selection.stories.length === 1 ? 'story' : 'stories'} with this account. The AI
+                    career concierge is {selection.concierge ? 'on' : 'off'}.
+                  </span>
+                </label>
+                <button
+                  className="btn"
+                  disabled={
+                    busy || !consent || !recipient.trim() || !pathName.safeParse(slug).success
+                  }
                 >
-                  {[7, 14, 30].map((n) => (
-                    <option key={n} value={n}>
-                      {n} days
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="check">
-                <input
-                  required
-                  type="checkbox"
-                  checked={consent}
-                  onChange={(e) => approve(e.target.checked)}
-                />
-                <span>
-                  I reviewed the preview and approve sharing{' '}
-                  {customizeCount(selection.roles.length)} and {selection.stories.length}{' '}
-                  {selection.stories.length === 1 ? 'story' : 'stories'} with this account. The AI
-                  career concierge is {selection.concierge ? 'on' : 'off'}.
-                </span>
-              </label>
-              <button className="btn" disabled={busy || !consent || !recipient.trim()}>
-                Create private link
-              </button>
+                  Create private link
+                </button>
+              </fieldset>
             </form>
           )
         )}
@@ -344,12 +361,22 @@ function Share({
           Editing shared details or hiding a shared story revokes the affected links. Revocation
           can’t recall copies already made.
         </small>
-        <h3>Active links · {desk.links.length}</h3>
+        <div className="actions">
+          <h3>Active links · {desk.links.length}</h3>
+          <button
+            type="button"
+            className="link"
+            disabled={busy}
+            onClick={() => refresh(desk.version)}
+          >
+            Refresh links
+          </button>
+        </div>
         <div role="status" className="gold">
           {message}
         </div>
         {desk.links.map((l) => {
-          const path = sharedPath(l.token),
+          const path = profileUrl(l),
             url = location.origin + path
           return (
             <div className="cg-permit" key={l.token}>
@@ -370,7 +397,7 @@ function Share({
                 value={url}
               />
               <div className="actions">
-                <button className="link" onClick={() => copyUrl(url)}>
+                <button className="link" disabled={busy} onClick={() => copyUrl(url)}>
                   <Copy size={15} />
                   Copy link
                 </button>
@@ -405,9 +432,14 @@ function Owner({ initial, mode }: { initial: Desk; mode: Mode }) {
     [selection, select] = useState(() => initialSelection(initial.source))
   const [modal, show] = useState<'customize' | 'share' | ''>('')
   const close = () => show('')
+  const [entrance, preview] = useState(false)
   const path = '/?mode=' + mode + '#career'
   const copy = project(desk.source, selection)
   const ready = !!copy.profile.name && !!copy.chapters.length
+  if (entrance)
+    return (
+      <Invitation preview={{ copy, concierge: selection.concierge }} back={() => preview(false)} />
+    )
   return (
     <main className="cg">
       <div className="cg-bar cg-width">
@@ -418,6 +450,17 @@ function Owner({ initial, mode }: { initial: Desk; mode: Mode }) {
           {mode === 'sample' ? 'Sample preview' : 'Private preview'}
         </span>
         <div className="actions">
+          {ready && (
+            <button
+              className="link"
+              onClick={() => {
+                preview(true)
+                window.scrollTo(0, 0)
+              }}
+            >
+              Preview entrance
+            </button>
+          )}
           {ready && (
             <button className="btn ghost" onClick={() => show('customize')}>
               <Settings2 />
@@ -482,121 +525,47 @@ function Owner({ initial, mode }: { initial: Desk; mode: Mode }) {
   )
 }
 export default function Employer() {
-  const [desk, setDesk] = useState<{ initial: Desk; mode: Mode }>(),
-    [viewer, show] = useState<Shared & { token: string }>(),
-    [denied, deny] = useState(false),
-    [error, warn] = useState('')
+  const [desk, setDesk] = useState<{ initial: Desk; mode: Mode }>()
+  const [legacy, openLegacy] = useState<string>()
+  const [closed, finish] = useState(false)
+  const [error, warn] = useState('')
   useEffect(() => {
+    const controller = new AbortController()
     const params = new URLSearchParams(location.search)
-    const shared = params.has('view') || !!location.hash
-    let seq = 0,
-      disposed = false,
-      timer: number | undefined,
-      expiryTimer: number | undefined
-    function reset() {
-      ++seq
-      window.clearTimeout(timer)
-      window.clearTimeout(expiryTimer)
-      show(undefined)
-      warn('')
-    }
-    async function read() {
-      const id = ++seq
-      try {
-        if (shared) {
-          const token = location.hash.slice(1)
-          if (params.get('view') !== 'shared' || !token)
-            throw Error('Use the complete link from the candidate.')
-          const result = await request<Shared>({ action: 'open', token })
-          if (disposed || seq !== id) return
-          const ttl = result.expires - Date.now()
-          if (ttl <= 0) throw Error('This link has expired.')
-          warn('')
-          show({ ...result, token })
-          window.clearTimeout(expiryTimer)
-          if (ttl < 2147483647)
-            expiryTimer = window.setTimeout(() => {
-              reset()
-              warn('This link has expired.')
-            }, ttl)
-          timer = window.setTimeout(read, 30000)
-        } else {
-          const mode = params.get('mode') === 'sample' ? 'sample' : 'personal'
-          const initial = await request<Desk>({ action: 'desk', mode })
-          if (!disposed && seq === id) setDesk({ initial, mode })
-        }
-      } catch (e) {
-        if (!disposed && id === seq) {
-          reset()
-          warn(failure(e))
-        }
+    if (params.has('view') || !!location.hash) {
+      const sync = () => openLegacy(params.get('view') === 'shared' ? location.hash.slice(1) : '')
+      queueMicrotask(() => {
+        if (!controller.signal.aborted) sync()
+      })
+      window.addEventListener('hashchange', sync)
+      return () => {
+        controller.abort()
+        window.removeEventListener('hashchange', sync)
       }
     }
-    function revisit() {
-      reset()
-      if (document.visibilityState === 'visible') void read()
-    }
-    function change() {
-      reset()
-      void read()
-    }
-    function restore(e: PageTransitionEvent) {
-      if (e.persisted) change()
-    }
-    if (shared) {
-      document.addEventListener('visibilitychange', revisit)
-      window.addEventListener('hashchange', change)
-      window.addEventListener('pageshow', restore)
-      window.addEventListener('pagehide', reset)
-    }
-    void read()
-    return () => {
-      disposed = true
-      window.clearTimeout(timer)
-      window.clearTimeout(expiryTimer)
-      document.removeEventListener('visibilitychange', revisit)
-      window.removeEventListener('hashchange', change)
-      window.removeEventListener('pageshow', restore)
-      window.removeEventListener('pagehide', reset)
-    }
+    const mode = params.get('mode') === 'sample' ? 'sample' : 'personal'
+    void request<Desk>({ action: 'desk', mode }, controller.signal)
+      .then((initial) => {
+        if (!controller.signal.aborted) setDesk({ initial, mode })
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) warn(failure(e))
+      })
+    return () => controller.abort()
   }, [])
-  if (denied) return <Framing error="Access could not be verified. Reload to check the link." />
-  if (viewer)
-    return (
-      <main className="cg">
-        <div className="cg-width cg-bar">
-          {logo}
-          <span className="cg-status">
-            <LockKeyhole size={15} />
-            Private · Expires {expiry(viewer.expires)}
-          </span>
-        </div>
-        <Explore
-          key={viewer.token}
-          copy={viewer.copy}
-          concierge={viewer.concierge}
-          verify={async (signal) => {
-            try {
-              if (viewer.expires > Date.now() && viewer.token === location.hash.slice(1)) {
-                const state = await request<{ active: boolean }>(
-                  { action: 'check', token: viewer.token },
-                  signal,
-                )
-                if (
-                  state.active &&
-                  viewer.expires > Date.now() &&
-                  viewer.token === location.hash.slice(1)
-                )
-                  return true
-              }
-            } catch {
-              /* A network failure also closes the shared view. */
-            }
-            if (!signal.aborted) deny(true)
-            return false
-          }}
-        />
-      </main>
+  if (closed) return <Invitation />
+  if (legacy !== undefined)
+    return legacy ? (
+      <Receiver
+        key={legacy}
+        link={{ token: legacy }}
+        close={() => {
+          history.replaceState(null, '', '/p')
+          finish(true)
+        }}
+      />
+    ) : (
+      <Framing error="Use the complete link from the candidate." />
     )
   return desk ? <Owner {...desk} /> : <Framing error={error} />
 }

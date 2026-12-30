@@ -1,4 +1,4 @@
-import { sqliteTable, integer, text, primaryKey, index } from 'drizzle-orm/sqlite-core'
+import { sqliteTable, integer, text, primaryKey, index, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 // The primary key serializes concurrent changes. Records contain the domain payload, not SQL fragments.
 export const revisions = sqliteTable(
@@ -29,8 +29,12 @@ export const invites = sqliteTable(
     target: text('target').notNull(),
     recipient: text('recipient').notNull(),
     expires: integer('expires').notNull(),
+    profilePath: text('profile_path'),
   },
-  (t) => [index('by_owner').on(t.space, t.target)],
+  (t) => [
+    index('by_owner').on(t.space, t.target),
+    uniqueIndex('by_profile_path').on(t.profilePath),
+  ],
 )
 export const usage = sqliteTable(
   'usage',

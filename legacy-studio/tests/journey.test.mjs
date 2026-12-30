@@ -2,7 +2,8 @@
 import { JSDOM } from 'jsdom'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync } from 'node:fs'
+import { migrate } from './migrate.mjs'
+import { readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Miniflare } from 'miniflare'
 import { setTimeout as pause } from 'node:timers/promises'
@@ -18,15 +19,20 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
     compatibilityDate: '2026-05-15',
     compatibilityFlags: ['nodejs_compat'],
     cf: false,
+    bindings: {
+      WEBUME_STUDIO_ACCOUNTS:
+        'acquisition-buyer acquisition-host acquisition-tour activation-test bay-reader beta-owner executive-owner nia owner peer phase20 profile-owner renewals-owner retention-owner roll-reader rollout-owner visitor'
+          .split(' ')
+          .map((n) => n + '@example.org')
+          .join(','),
+    },
   })
   t.after(() => mf.dispose())
   const db = await mf.getD1Database('DB')
-  for (const sql of readFileSync('drizzle/0000_slow_spiral.sql', 'utf8').split(
-    '--> statement-breakpoint',
-  ))
-    await db.prepare(sql).run()
+  await migrate(db)
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/' })
   const w = dom.window
+  Object.defineProperty(w.document, 'visibilityState', { configurable: true, value: 'visible' })
   for (const k of [
     'window',
     'document',
@@ -106,6 +112,7 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   const Dashboard = (await import('../app/revenue/dashboard.tsx')).default
   const Market = (await import('../app/marketplace/storefront.tsx')).default
   const Hub = (await import('../app/partners/hub.tsx')).default
+  const { Invitation } = await import('../app/employer/receiver.tsx')
   const Profile22 = (await import('../app/employer/profile.tsx')).default
   const Stories = (await import('../app/stories/studio.tsx')).default
   const all = (s, root = document) => [...root.querySelectorAll(s)]
@@ -142,13 +149,20 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
     '/interview': Room,
     '/stories': Stories,
     '/employer': Profile22,
+    '/p': Invitation,
   }
   let root
   const mount = async (path = '/') => {
     root?.unmount()
     w.history.replaceState(null, '', path)
     root = createRoot(one('#root'))
-    const page = pages[w.location.pathname]
+    const page = w.location.pathname.startsWith('/p/')
+      ? () =>
+          React.createElement(Invitation, {
+            path: w.location.pathname.slice(3),
+            switchAccount: '/signout-with-chatgpt',
+          })
+      : pages[w.location.pathname]
     assert(page, 'Unknown page ' + path)
     root.render(React.createElement(page))
     await settle()
@@ -1834,8 +1848,18 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   await click('Preview selection')
   has('Company 0')
   assert.doesNotMatch(text(document.body), /Confidential report|Company 1|Hidden location/)
+  await click('Preview entrance')
+  has('This preview uses your selection')
+  assert(!text(document.body).includes('Alex Sample'))
+  await click('Open profile')
+  has('Alex Sample')
+  assert.doesNotMatch(text(document.body), /Confidential report|Company 1|Hidden location/)
+  await click('Close profile')
+  await click('Back to preview')
   await click('Share profile')
   await set('Employer email', 'profile-viewer@example.org')
+  assert.equal(field('Profile URL name').value, 'alex-sample')
+  await set('Profile URL name', 'operations-lead')
   await set('Link lifetime', '7')
   assert(btn('Create private link').disabled)
   await check()
@@ -1844,17 +1868,30 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   await click('Copy link')
   has('copy it manually')
   const shared22 = field('Link for').value
-  assert.match(shared22, /employer\?view=shared#[a-f0-9-]+$/)
+  assert.match(shared22, /\/p\/operations-lead-[a-f0-9]{16}$/)
   await close()
   await mount('/employer?mode=personal')
   await click('Share profile')
   has('Active links · 1')
+  await click('Refresh links')
+  has('Active links refreshed.')
+  assert.equal(field('Link for').value, shared22)
   actor = 'third-visitor'
+  await mount('/p')
+  await set('Invitation link', 'https://other.example.org/p/operations-lead-1234567890abcde0')
+  await click('Continue')
+  has('Use a complete /p/ link')
+  await set('Invitation link', shared22)
+  assert.equal(one('form').action, shared22)
   await mount(shared22)
+  assert(!text(document.body).includes('Alex Sample'))
+  await click('Open profile')
   has('This link is unavailable')
   assert(!text(document.body).includes('Alex Sample'))
   actor = 'profile-viewer'
   await mount(shared22)
+  assert(!text(document.body).includes('Alex Sample'))
+  await click('Open profile')
   has('Alex Sample')
   has('Company 0')
   assert(!btn('Share profile') && !btn('Customize'))
@@ -1875,8 +1912,24 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   await click('Ask question')
   assert.match(text(one('.cg-answer')), /No clear match/)
   assert.doesNotMatch(text(one('.cg-answer .cg-quote')), /location 1|Confidential report/)
-  assert.deepEqual(checks23, Array(2).fill({ action: 'check', token: shared22.split('#')[1] }))
+  assert.deepEqual(
+    checks23,
+    Array(2).fill({ action: 'check', path: new URL(shared22).pathname.slice(3) }),
+  )
   globalThis.fetch = transport23
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+  document.dispatchEvent(new w.Event('visibilitychange'))
+  await pause(50)
+  assert.doesNotMatch(text(document.body), /Alex Sample|Company 0|Walk me through their career/)
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+  document.dispatchEvent(new w.Event('visibilitychange'))
+  await settle()
+  has('Alex Sample')
+  assert(!one('.cg-answer'))
+  await click('Close profile')
+  assert.doesNotMatch(text(document.body), /Alex Sample|Company 0|Walk me through their career/)
+  await click('Open profile')
+  assert(!one('.cg-answer'))
   await mount('/employer?view=shared')
   has('Use the complete link')
   actor = 'profile-owner'
@@ -1890,6 +1943,7 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   has('Active links · 0')
   actor = 'profile-viewer'
   await mount(shared22)
+  await click('Open profile')
   has('This link is unavailable')
   // Keep the recipient's page open while the owner revokes a second link.
   actor = 'profile-owner'
@@ -1899,15 +1953,25 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   await check()
   await click('Create private link')
   const link23 = field('Link for').value
+  const desk24 = await (
+    await request('/api/employer', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Webume-Action': 'employer' },
+      body: JSON.stringify({ action: 'desk', mode: 'personal' }),
+    })
+  ).json()
+  const rawToken = desk24.links[0].token
+  assert(!link23.includes(rawToken))
   actor = 'profile-viewer'
   await mount(link23)
+  await click('Open profile')
   await click('Walk me through their career.')
   has('Company 1')
   actor = 'profile-owner'
   const revoke23 = await request('/api/employer', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Webume-Action': 'employer' },
-    body: JSON.stringify({ action: 'revoke', token: link23.split('#')[1] }),
+    body: JSON.stringify({ action: 'revoke', token: rawToken }),
   })
   assert.equal(revoke23.status, 200)
   actor = 'profile-viewer'
@@ -1916,8 +1980,38 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   has('Access could not be verified')
   assert.doesNotMatch(text(document.body), /Company 0|Company 1|Alex Sample|What changed/)
   assert(!field('Career question'))
-  // Device-only paths. No physical microphone or model service is used.
   actor = 'profile-owner'
+  await mount('/employer?mode=personal')
+  await click('Share profile')
+  await set('Employer email', 'other@example.org')
+  await check()
+  const revision24 = await (await request('/api/studio?mode=personal')).json()
+  const concurrent24 = await request('/api/studio', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Webume-Action': 'studio' },
+    body: JSON.stringify({
+      mode: 'personal',
+      version: revision24.version,
+      cmd: {
+        type: 'profile',
+        data: { ...revision24.data.profile, name: 'Updated in another tab' },
+      },
+    }),
+  })
+  assert.equal(concurrent24.status, 200)
+  await click('Refresh links')
+  has('Reload to review it before sharing')
+  assert(!btn('Create private link'))
+  assert(!text(document.body).includes('Updated in another tab'))
+  await close()
+  await click('Share profile')
+  has('Reload to review it before sharing')
+  assert(!btn('Create private link'))
+  await mount('/employer?mode=personal')
+  has('Updated in another tab')
+  await click('Share profile')
+  assert(btn('Create private link').disabled)
+  // Device-only paths. No physical microphone or model service is used.
   let speech23,
     cancel23 = 0
   w.SpeechRecognition = class {

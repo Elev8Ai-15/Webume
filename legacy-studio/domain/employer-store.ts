@@ -4,6 +4,8 @@ import {
   approvedCopy,
   parseTarget,
   prefix,
+  pathName,
+  routeName,
   selection,
   type Desk,
   type Shared,
@@ -21,6 +23,7 @@ export const employerRequest = z.discriminatedUnion('action', [
       recipient: z.string().trim().toLowerCase().email().max(200),
       days: z.union([z.literal(7), z.literal(14), z.literal(30)]),
       selection,
+      slug: pathName.optional(),
       consent: z.literal(true),
     })
     .strict(),
@@ -29,12 +32,24 @@ export const employerRequest = z.discriminatedUnion('action', [
   z.object({ action: z.literal('check'), token }).strict(),
 ])
 type Request = z.infer<typeof employerRequest>
-type Permit = { token: string; space: string; recipient: string; expires: number; target: string }
+export const readerRequest = z.union([
+  z.object({ action: z.enum(['open', 'check']), path: routeName }).strict(),
+  z.object({ action: z.enum(['open', 'check']), token }).strict(),
+])
+export type Locator = string | { path: string }
+type Permit = {
+  profile_path: string | null
+  token: string
+  space: string
+  recipient: string
+  expires: number
+  target: string
+}
 const key = (id: string) => 'career-' + id
 async function active(db: D1Database, space: string) {
   const rows = await db
     .prepare(
-      "SELECT token,recipient,expires,target FROM invites WHERE space=? AND target GLOB 'career:*' AND expires>? ORDER BY rowid DESC",
+      "SELECT token,recipient,expires,target,profile_path FROM invites WHERE space=? AND target GLOB 'career:*' AND expires>? ORDER BY rowid DESC",
     )
     .bind(space, Date.now())
     .all<Permit>()
@@ -42,6 +57,7 @@ async function active(db: D1Database, space: string) {
     const choice = parseTarget(g.target)
     return {
       token: g.token.slice(key('').length),
+      path: g.profile_path ?? undefined,
       recipient: g.recipient,
       expires: g.expires,
       roles: choice?.roles.length ?? 0,
@@ -69,6 +85,10 @@ export async function manage(
   if (r.version !== version) throw new Conflict()
   check(approvedCopy(source, r.selection), 'Review the selected roles and stories again.')
   check(links.length < 25, 'Revoke a link before creating another. You can have 25 active links.')
+  // The URL is a locator. Generate its suffix independently of the private grant ID.
+  const path = r.slug
+    ? r.slug + '-' + crypto.randomUUID().replaceAll('-', '').slice(-16)
+    : undefined
   const id = crypto.randomUUID(),
     expires = Date.now() + r.days * 86400000
   // A revision write prevents a concurrent edit or clear from racing approval.
@@ -82,6 +102,7 @@ export async function manage(
     {
       space,
       token: key(id),
+      path,
       recipient: r.recipient,
       target: prefix + JSON.stringify(r.selection),
       expires,
@@ -95,6 +116,7 @@ export async function manage(
         recipient: r.recipient,
         expires,
         token: id,
+        path,
         roles: r.selection.roles.length,
         concierge: r.selection.concierge,
       },
@@ -102,17 +124,21 @@ export async function manage(
     ],
   }
 }
-function permit(db: D1Database, actor: Actor, id: string) {
+function permit(db: D1Database, actor: Actor, id: Locator) {
+  const column = typeof id === 'string' ? 'token' : 'profile_path'
+  const value = typeof id === 'string' ? key(id) : id.path
   return db
     .prepare(
-      "SELECT * FROM invites WHERE token=? AND target GLOB 'career:*' AND expires>? AND (recipient=? OR space=?)",
+      'SELECT * FROM invites WHERE ' +
+        column +
+        "=? AND target GLOB 'career:*' AND expires>? AND (recipient=? OR space=?)",
     )
-    .bind(key(id), Date.now(), actor.email.toLowerCase(), partition(actor.userId, 'personal'))
+    .bind(value, Date.now(), actor.email.toLowerCase(), partition(actor.userId, 'personal'))
     .first<Permit>()
 }
 // This check uses the same one-time grant ID as the open view. Changes to
 // disclosed content delete that grant in the edit transaction. No text is sent.
-export async function conciergeActive(db: D1Database, actor: Actor, id: string) {
+export async function conciergeActive(db: D1Database, actor: Actor, id: Locator) {
   const grant = await permit(db, actor, id)
   return (
     !!grant &&
@@ -123,7 +149,7 @@ export async function conciergeActive(db: D1Database, actor: Actor, id: string) 
 export async function openProfile(
   db: D1Database,
   actor: Actor,
-  id: string,
+  id: Locator,
 ): Promise<Shared | null> {
   const grant = await permit(db, actor, id)
   if (!grant || JSON.parse(grant.space)[1] !== 'personal') return null
@@ -131,6 +157,6 @@ export async function openProfile(
   if (!selected) return null
   const { data } = await load(db, grant.space)
   const copy = approvedCopy(careerSource(data), selected)
-  if (!copy || !(await permit(db, actor, id))) return null
+  if (!copy || (await permit(db, actor, id))?.token !== grant.token) return null
   return { copy, expires: grant.expires, concierge: selected.concierge }
 }

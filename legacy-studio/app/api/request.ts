@@ -2,6 +2,7 @@
 export type Intent =
   | 'studio'
   | 'employer'
+  | 'reader'
   | 'partners'
   | 'revenue'
   | 'access'
@@ -15,6 +16,7 @@ export type Intent =
 const limits: Record<Intent, number> = {
   studio: 1500000,
   employer: 24000,
+  reader: 256,
   partners: 16000,
   revenue: 3000,
   access: 18000,

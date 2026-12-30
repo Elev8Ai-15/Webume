@@ -633,3 +633,98 @@
     max-height: 44vh;
   }
 }
+.gate {
+  min-height: 100svh;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  background: var(--ink);
+}
+.gate-scene {
+  display: grid;
+  align-items: center;
+  min-width: 0;
+  padding-block: clamp(3.5rem, 10vh, 9rem);
+  border-top: 1px solid var(--line);
+  background:
+    linear-gradient(90deg, #07111ff7 0%, #07111fdf 28%, #07111f1a 78%),
+    linear-gradient(0deg, #08111f 0%, #08111f10 55%, #07111f80),
+    url('/summit.png') 61% center / cover;
+}
+.gate-card {
+  max-width: 520px;
+}
+.gate h1 {
+  font-size: clamp(3rem, 5.6vw, 5.05rem);
+  letter-spacing: -0.055em;
+  line-height: 1.04;
+}
+.gate h1 em {
+  display: block;
+}
+.gate p {
+  font-size: 1.15rem;
+  margin: 1.4rem 0;
+  color: #d5dfec;
+}
+.gate .btn,
+.gate a.link {
+  text-decoration: none;
+}
+.gate .actions {
+  gap: 1.4rem;
+}
+.gate .actions + small {
+  margin-top: 1.45rem;
+  max-width: 370px;
+  color: #c3cfe1;
+}
+.gate-rule {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.8rem;
+  color: #dce6f5;
+  font-size: 1rem;
+  background: #101d2ccd;
+  padding: 1.1rem 1.3rem;
+  margin: 1.8rem 0;
+  border: 1px solid #ffffff24;
+  border-radius: 15px;
+}
+.gate-rule svg {
+  margin-top: 0.12rem;
+  color: var(--gold);
+}
+.gate-card form {
+  display: grid;
+  gap: 16px;
+}
+.gate-card input {
+  margin-top: 0.3rem;
+}
+.gate .link {
+  min-height: 42px;
+}
+@media (max-width: 760px) {
+  .gate-scene {
+    align-items: end;
+    padding-top: clamp(150px, 36vw, 240px);
+    background:
+      linear-gradient(180deg, #08111f08 0, #08111f 305px),
+      url('/summit.png') 87% top / auto 330px no-repeat;
+  }
+  .gate p {
+    font-size: 1rem;
+  }
+  .gate .actions {
+    gap: 1rem;
+  }
+  .gate .brand {
+    font-size: 1.4rem;
+  }
+  .gate .cg-bar {
+    gap: 9px;
+  }
+  .gate-card form .btn {
+    width: 100%;
+  }
+}

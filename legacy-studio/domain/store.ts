@@ -46,6 +46,7 @@ type Permit = {
   target: string
   space: string
   expires: number
+  path?: string
 }
 export async function commit(
   db: D1Database,
@@ -67,7 +68,7 @@ export async function commit(
       },
   permit?: Permit,
 ) {
-  const q = (sql: string, ...args: (string | number)[]) => db.prepare(sql).bind(...args)
+  const q = (sql: string, ...args: (string | number | null)[]) => db.prepare(sql).bind(...args)
   const statements = [
     q(
       'INSERT INTO revisions(space,version,action,recorded) VALUES (?,?,?,?)',
@@ -251,12 +252,13 @@ export async function commit(
   if (permit)
     statements.push(
       q(
-        'INSERT INTO invites(token,space,target,recipient,expires) VALUES(?,?,?,?,?)',
+        'INSERT INTO invites(token,space,target,recipient,expires,profile_path) VALUES(?,?,?,?,?,?)',
         permit.token,
         space,
         permit.target,
         permit.recipient,
         permit.expires,
+        permit.path ?? null,
       ),
     )
   try {

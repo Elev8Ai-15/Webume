@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { migrate } from './migrate.mjs'
 import { converse, prompts, classify } from '../domain/concierge.ts'
 import {
   dictate,
@@ -16,7 +16,16 @@ import {
   manage as employerDesk,
   openProfile,
 } from '../domain/employer-store.ts'
-import { project, initialSelection, approvedCopy, sharedPath } from '../domain/profile-links.ts'
+import { studioBoundary } from '../domain/studio-access.ts'
+import {
+  profileUrl,
+  pastedPath,
+  suggestedName,
+  project,
+  initialSelection,
+  approvedCopy,
+  sharedPath,
+} from '../domain/profile-links.ts'
 import { askCareer, chronology, skillMap } from '../domain/career-guide.ts'
 import {
   careerSource,
@@ -142,7 +151,7 @@ test('input validation discards untrusted ownership, status and money', () => {
   assert.throws(() => command.parse({ ...trial, minutes: -3 }))
   assert.throws(() => command.parse({ ...trial, query: 'x'.repeat(1500) }))
 })
-async function dbTest(t) {
+async function dbTest(t, end) {
   const mf = new Miniflare({
     modules: true,
     script: 'export default {fetch(){return new Response("test")}}',
@@ -151,8 +160,7 @@ async function dbTest(t) {
   })
   t.after(() => mf.dispose())
   const db = await mf.getD1Database('DB')
-  const sql = readFileSync('drizzle/0000_slow_spiral.sql', 'utf8').split('--> statement-breakpoint')
-  for (const s of sql) await db.prepare(s).run()
+  await migrate(db, 0, end)
   return db
 }
 test('Employer profile only includes selected, approved fields and jobs without studio identifiers', () => {
@@ -668,6 +676,134 @@ test('Concierge per-link controls preserve legacy behavior and verify the active
     data: { ...src.profile, title: 'Revised' },
   })
   assert.equal(await conciergeActive(db, other, token), false)
+})
+test('Gateway migration preserves existing invitations and keeps previous links working', async (t) => {
+  const db = await dbTest(t, 1)
+  const x = await apply(db, actor, 'personal', 0, {
+    type: 'import',
+    data: src.profile,
+    chapters: src.chapters,
+  })
+  const choice = initialSelection(careerSource(x.data))
+  const id = crypto.randomUUID()
+  await db
+    .prepare('INSERT INTO invites(token,space,target,recipient,expires) VALUES(?,?,?,?,?)')
+    .bind(
+      'career-' + id,
+      partition(actor.userId, 'personal'),
+      'career:' + JSON.stringify(choice),
+      other.email,
+      Date.now() + 60000,
+    )
+    .run()
+  await migrate(db, 1)
+  assert.equal((await openProfile(db, other, id)).copy.profile.name, src.profile.name)
+  const desk = await employerDesk(db, actor, { action: 'desk', mode: 'personal' })
+  assert.equal(profileUrl(desk.links[0]), sharedPath(id))
+  const second = await employerDesk(db, actor, grantRequest(desk, { slug: 'operations-lead' }))
+  assert.equal(second.links.length, 2)
+  assert.equal(profileUrl(second.links[1]), sharedPath(id))
+  assert.equal(
+    (await openProfile(db, other, { path: second.links[0].path })).copy.chapters.length,
+    3,
+  )
+})
+test('Gateway unique paths are independent of permission IDs, cannot be reassigned and follow revocation', async (t) => {
+  const db = await dbTest(t)
+  await apply(db, actor, 'personal', 0, {
+    type: 'import',
+    data: src.profile,
+    chapters: src.chapters,
+  })
+  const desk = await employerDesk(db, actor, { action: 'desk', mode: 'personal' })
+  for (const slug of [
+    '..',
+    'a--b',
+    'a b',
+    'A',
+    '/outside',
+    'https://a.example.org',
+    'a'.repeat(37),
+  ])
+    assert.throws(() => grantRequest(desk, { slug }))
+  const selected = {
+    ...initialSelection(desk.source),
+    roles: [desk.source.chapters[2].id],
+    summary: false,
+    skills: false,
+  }
+  const opts = { slug: 'my-work', selection: selected }
+  const issued = await employerDesk(db, actor, grantRequest(desk, opts))
+  const { path, token } = issued.links[0]
+  assert.match(path, /^my-work-[a-f0-9]{16}$/)
+  assert(!profileUrl(issued.links[0]).includes(token))
+  const next = await employerDesk(db, actor, grantRequest(issued, opts))
+  assert.notEqual(next.links[0].path, path)
+  assert.deepEqual(await openProfile(db, other, { path }), await openProfile(db, actor, { path }))
+  assert.equal(
+    await openProfile(db, { userId: 'unrelated', email: 'z@example.org' }, { path }),
+    null,
+  )
+  assert.equal(await openProfile(db, other, { path: path.replace('my-work', 'new') }), null)
+  const shared = await openProfile(db, other, { path })
+  assert.equal(shared.copy.chapters.length, 1)
+  assert.doesNotMatch(
+    JSON.stringify(shared),
+    /Tampa Bay|Meridian|Cedar|email|recipient|token|target|space|my-work|storyId/,
+  )
+  await employerDesk(db, actor, { action: 'revoke', token })
+  assert.equal(await openProfile(db, other, { path }), null)
+  assert.equal(await conciergeActive(db, other, { path }), false)
+  const address = { path: next.links[0].path }
+  assert.equal(await conciergeActive(db, other, address), true)
+  await apply(db, actor, 'personal', next.version, {
+    type: 'chapter',
+    id: selected.roles[0],
+    data: { ...src.chapters[2], description: 'A private edit' },
+  })
+  assert.equal(await openProfile(db, other, address), null)
+  assert.equal(await conciergeActive(db, other, address), false)
+})
+test('Gateway accepts only complete same-site paths and a safe display alias', () => {
+  assert.equal(suggestedName('  Élodie & Company  '), 'elodie-company')
+  assert.equal(suggestedName('🪶'), 'career')
+  const origin = 'https://example.org',
+    path = 'avery-0123456789abcdef'
+  assert.equal(pastedPath(origin + '/p/' + path, origin), path)
+  for (const raw of [
+    '//another.example.org/p/' + path,
+    'https://bad@example.org/p/' + path,
+    origin + '/p/' + path + '?next=/employer',
+    origin + '/p/' + path + '#private',
+    origin + '/stories',
+    '/p/other',
+    '/p/%2F' + path,
+  ])
+    assert.equal(pastedPath(raw, origin), null)
+})
+test('Gateway enforces explicit membership on top of visitor authentication, including absent configuration', () => {
+  const request = (path, email = other.email, method = 'GET') =>
+    new Request('https://example.org' + path, {
+      method,
+      headers: { 'oai-authenticated-user-email': email, 'oai-authenticated-user-id': 'reader' },
+    })
+  assert.equal(studioBoundary(request('/api/studio')).status, 403)
+  assert.equal(studioBoundary(request('/api/studio'), actor.email).status, 403)
+  assert.equal(
+    studioBoundary(request('/api/studio', actor.email.toUpperCase()), actor.email),
+    undefined,
+  )
+  assert.equal(studioBoundary(request('/p/alex-1234567890abcdef'), actor.email), undefined)
+  assert.equal(studioBoundary(request('/api/reader', other.email, 'POST'), actor.email), undefined)
+  assert.equal(
+    studioBoundary(request('/employer?mode=personal'), actor.email).headers.get('location'),
+    '/p',
+  )
+  assert.equal(studioBoundary(request('/employer?view=shared'), actor.email), undefined)
+  assert.equal(
+    studioBoundary(request('/employer?view=shared', other.email, 'POST'), actor.email).status,
+    403,
+  )
 })
 test('D1 first save, reload, sample isolation, stale edit, concurrent edit, erasure', async (t) => {
   const db = await dbTest(t),

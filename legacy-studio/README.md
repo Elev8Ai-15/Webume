@@ -1,8 +1,10 @@
 # Webume | Legacy Intelligence
 
-Private pilot studio for preserving the expertise behind a career. Read docs/PLAN.md for the design, docs/OPERATIONS.md for the architecture and integration/webume/README.md for the optional source-side export route. This standalone v23 app has its own dependency lock, build and test commands. Run them inside the legacy-studio directory. The original Webume application remains at the repository root.
+Private pilot studio for preserving the expertise behind a career. Read docs/PLAN.md for the design, docs/OPERATIONS.md for the architecture and integration/webume/README.md for the optional source-side export route. This standalone v24 app has its own dependency lock, build and test commands. Run them inside the legacy-studio directory. The original Webume application remains at the repository root.
 
 ## Try it
+
+- Open **Employer profile → Preview entrance → Open profile** to try a private invitation without issuing one. In Personal, use **Customize → Preview selection → Share profile** to create an expiring link for one account. The site must separately admit the visitor. See the [Phase 24 access and stabilization audit](docs/EMPLOYER-GATEWAY-AUDIT.md).
 
 - Open **Employer profile → Career concierge** in Sample. Ask “Who did they coach?”, “When was that?” and “What came next?” Follow each answer back to the role. See [Career concierge](docs/CAREER-CONCIERGE.md) for per-link controls and on-device voice.
 
@@ -38,10 +40,12 @@ Private pilot studio for preserving the expertise behind a career. Read docs/PLA
 - Employer view prints a profile and can save a portable web page. Inspect it before sharing. Private data export contains sensitive notes and is intended only for the owner. Archive export is one-way. Import accepts a career profile, not a full workspace backup.
 
 ## Stability checks
+
 Run `npm run verify` after installing dependencies for the complete automated check. See [Phase 21 verification](docs/CUSTOMER-ONBOARDING.md), [Phase 20 verification](docs/COMMERCIAL-ACTIVATION.md), [Phase 19 verification](docs/CUSTOMER-ROLLOUT.md), [Phase 18 verification](docs/PRIVATE-BETA.md), [Phase 17 verification](docs/EXECUTIVE-AUDIT.md) and the [earlier calibration audit](docs/STABILITY-AUDIT.md) for coverage and limits.
 
 ## Portable development setup
-Use Node.js 24, npm and a modern browser. Unzip first. In the directory containing package.json run the following commands in order. The migration is for a fresh local database only.
+
+Use Node.js 24, npm and a modern browser. Unzip first. In the directory containing package.json run the following commands in order. Apply both migrations to a fresh local database. If the database already has the original tables, apply only the missing migration.
 
 ```sh
 npm ci
@@ -51,17 +55,20 @@ npm run build
 npm run test:worker
 npm run test:journey
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_slow_spiral.sql
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0001_profile_gateway.sql
 npm run dev
 ```
 
 Open the loopback address printed by the last command. The optional development sign-in path is /signin-with-chatgpt?return_to=/ on that local address. The portable starter can simulate one test user there. A development session without an identity uses temporary tab storage for interaction testing. It cannot issue invitations. Hosted requests require platform identity. Never expose development mode or trust identity headers on an open origin.
+
+Before deploying the compiled Worker, set the server-only secret `WEBUME_STUDIO_ACCOUNTS` to the comma-separated signed-in emails of authorized studio members, including the owner. A missing or empty setting blocks the studio. Exclude employer viewers. They use the separate, read-only `/p/` entrance with an active invitation and site access. This setting does not grant site access or replace the host’s verified identity.
 
 This distribution excludes the hosted project identifier, runtime data and deployment credentials. No keys are needed for guided questions, D1 emulation, matching or simulations. The optional external question requires server-side ANTHROPIC_API_KEY and INTERVIEW_MODEL. See docs/OPERATIONS.md. No live billing gateway is connected. Stripe test mode requires server configuration.
 
 ## Project layout
 - app contains the responsive studio, profile, vault, interview, review desk, ledger and same-origin API.
 - domain contains validation, state transitions, projections, matching and D1 repositories.
-- db and drizzle contain schema and the initial migration. Do not edit a migration already applied.
+- db and drizzle contain the schema and ordered migrations. Do not edit a migration already applied.
 - tests contains the domain, D1 and compiled Worker checks.
 - integration/webume contains an optional Clerk-protected route for staging in the original app.
 - docs/RUNTIME.md documents the underlying framework starter. Where its initial defaults differ, this readme and the actual manifest take precedence.

@@ -21,6 +21,7 @@ export type Selection = z.infer<typeof selection>
 export type Source = ReturnType<typeof careerSource>
 export type LinkInfo = {
   token: string
+  path?: string
   recipient: string
   expires: number
   roles: number
@@ -29,6 +30,46 @@ export type LinkInfo = {
 export type Desk = { source: Source; links: LinkInfo[]; version: number }
 export type Shared = { copy: EmployerCopy; expires: number; concierge?: boolean }
 export const prefix = 'career:'
+export const pathName = z
+  .string()
+  .min(1)
+  .max(36)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+export const routeName = z
+  .string()
+  .max(53)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*-[a-f0-9]{16}$/)
+export function suggestedName(name: string) {
+  return (
+    name
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .slice(0, 36)
+      .replace(/^-+|-+$/g, '') || 'career'
+  )
+}
+export const profileUrl = (link: LinkInfo) =>
+  link.path ? '/p/' + link.path : sharedPath(link.token)
+export function pastedPath(raw: string, origin: string) {
+  try {
+    const url = new URL(raw.trim(), origin)
+    if (
+      url.origin !== origin ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      !url.pathname.startsWith('/p/')
+    )
+      return null
+    const path = routeName.safeParse(url.pathname.slice(3))
+    return path.success ? path.data : null
+  } catch {
+    return null
+  }
+}
 export const sharedPath = (token: string) => '/employer?view=shared#' + token
 export function initialSelection(source: Source): Selection {
   const jobs = source.chapters.slice(0, 100)

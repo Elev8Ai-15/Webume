@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync } from 'node:fs'
+import { migrate } from './migrate.mjs'
+import { readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Miniflare } from 'miniflare'
 test('compiled Worker enforces the request boundary and persists a sample through D1', async (t) => {
@@ -16,13 +17,11 @@ test('compiled Worker enforces the request boundary and persists a sample throug
     compatibilityDate: '2026-05-15',
     compatibilityFlags: ['nodejs_compat'],
     cf: false,
+    bindings: { WEBUME_STUDIO_ACCOUNTS: 'fixture@example.org,candidate@example.org' },
   })
   t.after(() => mf.dispose())
   const db = await mf.getD1Database('DB')
-  for (const s of readFileSync('drizzle/0000_slow_spiral.sql', 'utf8').split(
-    '--> statement-breakpoint',
-  ))
-    await db.prepare(s).run()
+  await migrate(db)
   const url = 'http://localhost/api/studio?mode=sample'
   const identity = {
     'oai-authenticated-user-id': 'local-actor',
@@ -393,12 +392,138 @@ test('compiled Worker enforces the request boundary and persists a sample throug
   assert.equal((await write('{', good)).status, 400)
   assert.equal((await write(message, good)).status, 200)
   assert.equal((await write(message, good)).status, 409)
+  const candidate = {
+    'oai-authenticated-user-id': 'candidate',
+    'oai-authenticated-user-email': 'candidate@example.org',
+  }
+  const viewer = {
+    'oai-authenticated-user-id': 'viewer',
+    'oai-authenticated-user-email': 'viewer@example.org',
+  }
+  const other = {
+    'oai-authenticated-user-id': 'other',
+    'oai-authenticated-user-email': 'other@example.org',
+  }
+  const createProfile = {
+    mode: 'personal',
+    version: 0,
+    cmd: {
+      type: 'import',
+      data: { ...x.data.profile, name: 'Gateway fixture' },
+      chapters: x.data.chapters,
+    },
+  }
+  assert.equal((await write(JSON.stringify(createProfile), { ...good, ...candidate })).status, 200)
+  const desk = await (await employer({ action: 'desk', mode: 'personal' }, candidate)).json()
+  const selected = desk.source.chapters[2]
+  const issued = await employer(
+    {
+      action: 'issue',
+      version: desk.version,
+      recipient: 'viewer@example.org',
+      days: 7,
+      consent: true,
+      slug: 'my-career',
+      selection: {
+        title: true,
+        summary: false,
+        skills: false,
+        concierge: true,
+        location: false,
+        stories: [],
+        roles: [selected.id],
+      },
+    },
+    candidate,
+  )
+  assert.equal(issued.status, 200)
+  const [link] = (await issued.json()).links
+  assert.match(link.path, /^my-career-[a-f0-9]{16}$/)
+  const visit = (path, headers) =>
+    mf.dispatchFetch('http://localhost' + path, { headers, redirect: 'manual' })
+  const entry = '/p/' + link.path
+  const login = await (await visit(entry, {})).text()
+  assert.match(login, /Sign in with ChatGPT/)
+  assert(login.includes(encodeURIComponent(entry)))
+  const invitation = await (await visit(entry, viewer)).text()
+  assert.match(invitation, /Open profile/)
+  assert.match(invitation, /Switch account/)
+  for (const html of [invitation, login]) {
+    assert.doesNotMatch(html, /Gateway fixture|example\.org|Share profile/)
+    assert(!html.includes(link.token))
+  }
+  const open = { action: 'open', path: link.path }
+  const verify = { action: 'check', path: link.path }
+  const reader = (body, who = viewer, headers = {}) =>
+    mf.dispatchFetch('http://localhost/api/reader', {
+      method: 'POST',
+      headers: {
+        ...who,
+        'Content-Type': 'application/json',
+        'X-Webume-Action': 'reader',
+        ...headers,
+      },
+      body: JSON.stringify(body),
+    })
+  assert.equal((await reader(open, {})).status, 401)
+  assert.equal((await reader(open, other)).status, 404)
+  assert.equal((await reader(verify, other)).status, 404)
+  assert.equal((await reader(open, viewer, { origin: 'https://outside.example.org' })).status, 403)
+  assert.equal((await reader(open, viewer, { 'X-Webume-Action': 'employer' })).status, 403)
+  for (const invalid of [
+    { ...open, token: link.token },
+    { ...open, recipient: 'other@example.org' },
+    { ...verify, question: 'test' },
+    { action: 'desk', mode: 'personal' },
+    { action: 'revoke', token: link.token },
+  ])
+    assert.equal((await reader(invalid)).status, 400)
+  assert.equal((await reader({ ...open, path: 'x'.repeat(300) })).status, 413)
+  const profile = await reader(open)
+  assert.equal(profile.status, 200)
+  assert.equal(profile.headers.get('cache-control'), 'private, no-store')
+  const details = await profile.json()
+  assert.equal(details.copy.profile.name, 'Gateway fixture')
+  assert.equal(details.copy.profile.summary, '')
+  assert.equal(details.copy.profile.location, '')
+  assert.deepEqual(details.copy.profile.skills, [])
+  assert.equal(details.copy.chapters.length, 1)
+  assert.equal(details.copy.chapters[0].role, selected.role)
+  assert.doesNotMatch(
+    JSON.stringify(details),
+    /example\.org|"id"|"token"|"space"|"recipient"|"interviews"|"cases"/,
+  )
+  assert.deepEqual(await (await reader(verify)).json(), { active: true })
+  // Check the entire private API surface while the guest holds a valid link.
+  const routes = readdirSync('app/api', { recursive: true }).filter(
+    (p) => p.endsWith('/route.ts') && p !== 'reader/route.ts',
+  )
+  for (const route of routes) {
+    const path = '/api/' + route.replace('/route.ts', '')
+    for (const method of ['GET', 'POST']) {
+      const denied = await mf.dispatchFetch('http://localhost' + path, {
+        method,
+        headers: viewer,
+        redirect: 'manual',
+      })
+      assert.equal(denied.status, 403, path)
+      assert.equal(denied.headers.get('cache-control'), 'private, no-store')
+    }
+  }
+  assert.equal((await visit('/employer?view=shared', viewer)).status, 200)
+  console.log('Private API routes isolated from employer accounts', routes.length)
   // Exercise every page through the production router, including cold renders.
   const pages = readdirSync('app', { recursive: true }).filter(
     (p) => p === 'page.tsx' || p.endsWith('/page.tsx'),
   )
   for (const page of pages) {
-    const path = '/' + page.replace(/\/?page\.tsx$/, '')
+    const path = '/' + page.replace(/\/?page\.tsx$/, '').replace('[handle]', link.path)
+    const guest = await visit(path + '?mode=personal', viewer)
+    if (path === '/p' || path === entry) assert.equal(guest.status, 200, path)
+    else {
+      assert.equal(guest.status, 303, path)
+      assert.equal(guest.headers.get('location'), '/p', path)
+    }
     for (const scope of ['personal', 'sample']) {
       const result = await mf.dispatchFetch('http://localhost' + path + '?mode=' + scope, {
         headers: identity,
@@ -412,6 +537,9 @@ test('compiled Worker enforces the request boundary and persists a sample throug
     }
   }
   console.log('Page routes rendered in both workspaces', pages.length)
+  assert.equal((await employer({ action: 'revoke', token: link.token }, candidate)).status, 200)
+  assert.equal((await reader(open)).status, 404)
+  assert.equal((await reader(verify)).status, 404)
   const market = { mode: 'sample', orgId: 'market-sample', as: 'reader' }
   const landing = await mf.dispatchFetch('http://localhost/marketplace?mode=sample', {
     headers: identity,
@@ -481,14 +609,11 @@ test('private interview route, offline setup and microphone-only LiveKit grants'
       compatibilityDate: '2026-05-15',
       compatibilityFlags: ['nodejs_compat'],
       cf: false,
-      bindings,
+      bindings: { ...bindings, WEBUME_STUDIO_ACCOUNTS: 'one@example.org' },
     })
     t.after(() => mf.dispose())
     const db = await mf.getD1Database('DB')
-    for (const sql of readFileSync('drizzle/0000_slow_spiral.sql', 'utf8').split(
-      '--> statement-breakpoint',
-    ))
-      await db.prepare(sql).run()
+    await migrate(db)
     const headers = {
       'oai-authenticated-user-id': 'one',
       'oai-authenticated-user-email': 'one@example.org',

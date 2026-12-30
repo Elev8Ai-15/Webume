@@ -18,10 +18,10 @@ The sample uses fictional roles. A customized sample or a personal profile may h
 
 Open **Customize**. Select the roles, fields and previously approved stories. **Enable AI career concierge** starts on for a new selection. Turn it off for a timeline without a question box. Review the preview, then use **Share profile** to approve that selection and its concierge setting for one account. The link manager shows the saved setting. To change an issued link, revoke it and create another.
 
-- Previously issued links keep basic profile search. The new setting is an optional property of the existing grant. No database migration is needed.
+- Previously issued links keep basic profile search. The new setting is an optional property of the existing grant. The concierge option itself needs no migration. The [Phase 24 gateway](EMPLOYER-GATEWAY-AUDIT.md) adds a migration for personalized URLs.
 - The host still controls site access. The deployed owner-only audience needs a separate access decision before a real employer can open the site. No email is sent.
 - The concierge receives the projected profile, never the original studio records or interview transcript. Review all selected free text for sensitive details. An omitted employer can still be mentioned in the summary or another selected role.
-- Shared answers and playback check the current grant before use. The check sends only the action and opaque link identifier to the existing authenticated employer route. A failed check closes the shared view. The existing viewer also rechecks every 30 seconds, clears when hidden and enforces expiry. Material already viewed or copied cannot be recalled.
+- Shared answers and playback check the current grant before use. The check sends only the action and the profile path or legacy identifier to the authenticated reader endpoint. A failed check closes the shared view. The existing viewer also rechecks every 30 seconds, clears when hidden and enforces expiry. Material already viewed or copied cannot be recalled.
 
 ## How the guide answers
 
