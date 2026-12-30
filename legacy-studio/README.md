@@ -1,8 +1,10 @@
 # Webume | Legacy Intelligence
 
-Private pilot studio for preserving the expertise behind a career. Read docs/PLAN.md for the design, docs/OPERATIONS.md for the architecture and integration/webume/README.md for the optional source-side export route. This standalone v21 app has its own dependency lock, build and test commands. Run them inside the legacy-studio directory. The original Webume application remains at the repository root.
+Private pilot studio for preserving the expertise behind a career. Read docs/PLAN.md for the design, docs/OPERATIONS.md for the architecture and integration/webume/README.md for the optional source-side export route. This standalone v22 app has its own dependency lock, build and test commands. Run them inside the legacy-studio directory. The original Webume application remains at the repository root.
 
 ## Try it
+
+- Open **Employer profile** from Overview or My Webume. In Sample mode (`/employer?mode=sample`), choose Team development and ask “Who did they coach?” In Private, use **Customize** and review the preview before creating an account-specific link. See the [employer experience guide](docs/EMPLOYER-EXPERIENCE.md).
 
 - Choose **Sample → Webume for teams** or open `/discover?mode=sample`. Try a retail or packaging case, save a plan and submit a fictional request. The owner can approve the same team and open Payments. See the [customer onboarding guide](docs/CUSTOMER-ONBOARDING.md).
 

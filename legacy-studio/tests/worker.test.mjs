@@ -336,6 +336,31 @@ test('compiled Worker enforces the request boundary and persists a sample throug
   const ledger = await finance(mode)
   assert.equal(ledger.headers.get('cache-control'), 'private, no-store')
   assert.equal((await ledger.json()).provider.checkout, false)
+  const employer = (body, headers = identity) =>
+    mf.dispatchFetch('http://localhost/api/employer', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Webume-Action': 'employer', ...headers },
+      body: JSON.stringify(body),
+    })
+  const options = { action: 'desk', mode: 'sample' }
+  assert.equal((await employer(options, {})).status, 401)
+  assert.equal(
+    (await employer(options, { ...identity, origin: 'https://outside.example.org' })).status,
+    403,
+  )
+  assert.equal((await employer(options, { ...identity, 'X-Webume-Action': 'studio' })).status, 403)
+  assert.equal((await employer({ ...options, space: 'other' })).status, 400)
+  assert.equal((await employer({ ...options, token: 'a'.repeat(25000) })).status, 413)
+  assert.equal((await employer({ action: 'open', token: crypto.randomUUID() })).status, 404)
+  const demo = await employer(options)
+  assert.equal(demo.status, 200)
+  assert.equal(demo.headers.get('cache-control'), 'private, no-store')
+  const projection = await demo.json()
+  assert.equal(projection.source.chapters.length, 3)
+  assert.doesNotMatch(
+    JSON.stringify(projection),
+    /midnight|"cases"|"tickets"|"credits"|"organizations"/,
+  )
   const read = async () => mf.dispatchFetch(url, { headers: identity })
   assert.equal((await mf.dispatchFetch(url)).status, 401)
   const first = await read()

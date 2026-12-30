@@ -1,5 +1,7 @@
 import { sample, empty, check, transition, type Studio, type Mode, type Command } from './studio.ts'
 
+import { invalidated } from './profile-links.ts'
+
 export type Actor = { userId: string; email: string; fullName: string | null }
 export const partition = (id: string, mode: Mode) => JSON.stringify([id, mode])
 const sections = ['chapters', 'cases', 'tickets', 'credits', 'stories', 'organizations'] as const
@@ -53,7 +55,10 @@ export async function commit(
   next: Studio,
   cmd:
     | Command
-    | { type: 'billing' | 'sales' | 'retention' | 'renewals' | 'executive'; action: string }
+    | {
+        type: 'billing' | 'sales' | 'retention' | 'renewals' | 'executive' | 'employer'
+        action: string
+      }
     | {
         type: 'partners'
         action: string
@@ -81,6 +86,22 @@ export async function commit(
     )
     before.clear()
   }
+  if (!('action' in cmd) && cmd.type !== 'clear' && JSON.parse(space)[1] === 'personal') {
+    const grants = await db
+      .prepare("SELECT token,target FROM invites WHERE space=? AND target GLOB 'career:*'")
+      .bind(space)
+      .all<{ target: string; token: string }>()
+    for (const token of invalidated(old, next, grants.results))
+      statements.push(q('DELETE FROM invites WHERE space=? AND token=?', space, token))
+  }
+  if (cmd.type === 'employer')
+    statements.push(
+      q(
+        "DELETE FROM invites WHERE space=? AND target GLOB 'career:*' AND expires<=?",
+        space,
+        Date.now(),
+      ),
+    )
   for (const key of before.keys())
     if (!after.has(key))
       statements.push(

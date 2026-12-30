@@ -83,6 +83,9 @@ export function EmployerView({ mode, local }: { mode: Mode; local?: boolean }) {
               <Download />
               Save web profile
             </button>
+            <a className="link" href={'/employer?mode=' + mode}>
+              Interactive employer profile
+            </a>
           </>
         ) : busy ? (
           <small role="status">Checking your latest Webume…</small>

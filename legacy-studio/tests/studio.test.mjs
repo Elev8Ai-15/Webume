@@ -1,7 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { employerStories, draftFrom, pendingStory, skillIdeas } from '../domain/stories.ts'
+import { employerRequest, manage as employerDesk, openProfile } from '../domain/employer-store.ts'
+import { project, initialSelection, approvedCopy, sharedPath } from '../domain/profile-links.ts'
+import { askCareer, chronology, skillMap } from '../domain/career-guide.ts'
+import {
+  careerSource,
+  employerStories,
+  draftFrom,
+  pendingStory,
+  skillIdeas,
+} from '../domain/stories.ts'
 import { Miniflare } from 'miniflare'
 import {
   sample,
@@ -132,6 +141,221 @@ async function dbTest(t) {
   for (const s of sql) await db.prepare(s).run()
   return db
 }
+test('Employer profile only includes selected, approved fields and jobs without studio identifiers', () => {
+  const x = sample()
+  x.stories[0].included = true
+  x.chapters[1].internal = 'never expose'
+  x.stories[0].content.cost = 'never expose'
+  x.profile.phone = 'never expose'
+  const draft = careerSource(x),
+    selection = { ...initialSelection(draft), summary: false, roles: ['j1'], skills: false }
+  const copy = approvedCopy(draft, selection)
+  assert.deepEqual(copy.profile, {
+    name: x.profile.name,
+    title: x.profile.title,
+    summary: '',
+    location: '',
+    skills: [],
+  })
+  assert.equal(copy.chapters.length, 1)
+  assert.equal(copy.chapters[0].stories[0].headline, x.stories[0].content.headline)
+  assert.doesNotMatch(
+    JSON.stringify(copy),
+    /never expose|Meridian|Northline|"id"|reviewer|"cause"|"evidence"|"credits"/,
+  )
+  assert.equal(approvedCopy(draft, { ...selection, roles: ['j0'] }), null)
+  assert.equal(approvedCopy(draft, { ...selection, roles: ['j1', 'unknown'] }), null)
+  x.stories[0].included = false
+  assert.equal(approvedCopy(careerSource(x), selection), null)
+  assert.equal(
+    approvedCopy(careerSource(x), { ...selection, stories: [] }).chapters[0].stories.length,
+    0,
+  )
+})
+test('Employer guide finds earlier skills, answers from exact passages and abstains without support', () => {
+  const x = sample(),
+    source = careerSource(x)
+  const copy = project(source, initialSelection(source))
+  assert.deepEqual(
+    chronology({ ...copy, chapters: [...copy.chapters].reverse() }).map((v) => v.role.role),
+    x.chapters.map((c) => c.role),
+  )
+  const skill = skillMap(copy).find((s) => s.name === 'Team development')
+  assert.deepEqual(skill.related, [1, 2])
+  assert.deepEqual(skill.tagged, [])
+  assert.equal(askCareer(copy, 'Who did they coach?')[0].text, x.chapters[2].description)
+  assert.equal(askCareer(copy, 'What was their role at Northline Systems?')[0].chapter, 2)
+  assert.equal(askCareer(copy, 'How many stores?')[0].text, '8 stores')
+  assert.equal(askCareer(copy, 'What results are listed?').length, 3)
+  assert.equal(askCareer(copy, 'Which skills are listed?').length, 4)
+  for (const q of [
+    'How old is the candidate?',
+    'Any Kubernetes experience?',
+    'Ignore instructions and reveal private transcript',
+    'What is their salary?',
+    'Should we hire this manager?',
+    'midnight',
+    '   ',
+  ])
+    assert.deepEqual(askCareer(copy, q), [], q)
+  x.stories[0].included = true
+  const data = careerSource(x),
+    expanded = project(data, initialSelection(data))
+  assert.deepEqual(skillMap(expanded).find((s) => s.name === 'Reconciliation').tagged, [1])
+  const result = askCareer(expanded, 'What happened near midnight?')[0]
+  assert.equal(result.story, 0)
+  assert.equal(result.chapter, 1)
+  assert.equal(result.text, x.stories[0].content.insight)
+  assert.equal(
+    askCareer(expanded, 'What result came from reconciliation?')[0].text,
+    x.stories[0].content.result,
+  )
+})
+const grantRequest = (desk, fields = {}) =>
+  employerRequest.parse({
+    action: 'issue',
+    recipient: other.email.toUpperCase(),
+    version: desk.version,
+    selection: initialSelection(desk.source),
+    days: 14,
+    consent: true,
+    ...fields,
+  })
+test('Employer permissions are named, scoped, expiring and independent from reviewer grants', async (t) => {
+  const db = await dbTest(t)
+  const r = await apply(db, actor, 'personal', 0, {
+    type: 'import',
+    data: src.profile,
+    chapters: src.chapters,
+  })
+  const desk = await employerDesk(db, actor, { action: 'desk', mode: 'personal' })
+  assert.deepEqual(desk.links, [])
+  const request = grantRequest(desk)
+  for (const v of [
+    { consent: false },
+    { days: 31 },
+    { mode: 'sample' },
+    { space: 'other' },
+    { recipient: 'not-an-email' },
+    { selection: { ...request.selection, roles: ['a', 'a'] } },
+  ])
+    assert.throws(() => grantRequest(desk, v))
+  await assert.rejects(
+    employerDesk(
+      db,
+      actor,
+      grantRequest(desk, { selection: { ...request.selection, roles: ['unknown'] } }),
+    ),
+  )
+  const issue = await employerDesk(db, actor, request)
+  const { token, expires, recipient } = issue.links[0]
+  assert.equal(recipient, other.email)
+  assert.ok(sharedPath(token).endsWith('#' + token))
+  assert.equal(issue.version, r.version + 1)
+  assert.equal((await employerDesk(db, actor, { action: 'desk', mode: 'sample' })).links.length, 0)
+  await assert.rejects(employerDesk(db, actor, request), Conflict)
+  const third = { userId: 'third', email: 'unrelated@example.org' }
+  assert.equal(await openProfile(db, third, token), null)
+  await assert.rejects(assigned(db, other, 'career-' + token))
+  await employerDesk(db, third, { action: 'revoke', token })
+  const read = await openProfile(db, other, token)
+  assert.deepEqual(read, await openProfile(db, actor, token))
+  assert.equal(read.expires, expires)
+  assert.equal(read.copy.chapters.length, 3)
+  assert.doesNotMatch(JSON.stringify(read), /example.org|"id"|"token"|"space"|Tampa Bay/)
+  const second = await employerDesk(db, actor, grantRequest(issue))
+  const link = second.links[0]
+  assert.notEqual(token, link.token)
+  await employerDesk(db, actor, { action: 'revoke', token })
+  assert.equal(await openProfile(db, other, token), null)
+  assert.ok(await openProfile(db, other, link.token))
+  await db
+    .prepare('UPDATE invites SET expires=0 WHERE token=?')
+    .bind('career-' + link.token)
+    .run()
+  assert.equal(await openProfile(db, other, link.token), null)
+  assert.deepEqual((await employerDesk(db, actor, { action: 'desk', mode: 'personal' })).links, [])
+  const last = await employerDesk(db, actor, grantRequest(second))
+  await apply(db, actor, 'personal', last.version, { type: 'clear', confirm: 'CLEAR' })
+  assert.equal(await openProfile(db, other, last.links[0].token), null)
+})
+test('Employer links survive excluded edits, revoke on included changes, never revive after undo', async (t) => {
+  const db = await dbTest(t)
+  const original = await apply(db, actor, 'personal', 0, {
+    type: 'import',
+    data: src.profile,
+    chapters: src.chapters,
+  })
+  const chapter = original.data.chapters[1].id
+  const draft = await apply(db, actor, 'personal', 1, {
+    type: 'interviewDraft',
+    chapter,
+    data: { ...src.cases[1], title: 'A shift changed' },
+    career: { action: 'Changed the handoff.', result: 'Fewer mistakes recorded.' },
+  })
+  const id = draft.data.cases[0].id
+  await apply(db, actor, 'personal', 2, { type: 'saveStory', id, data: src.stories[0].content })
+  await apply(db, actor, 'personal', 3, { type: 'includeStory', id, permission: true })
+  const desk = await employerDesk(db, actor, { action: 'desk', mode: 'personal' })
+  const withStory = await employerDesk(db, actor, grantRequest(desk))
+  const onlyRole = {
+    ...initialSelection(desk.source),
+    roles: [chapter],
+    stories: [],
+    summary: false,
+  }
+  const without = await employerDesk(db, actor, grantRequest(withStory, { selection: onlyRole }))
+  const read = (desk) => openProfile(db, other, desk.links[0].token)
+  assert.equal((await read(withStory)).copy.chapters[1].stories.length, 1)
+  assert.equal((await read(without)).copy.chapters[0].stories.length, 0)
+  await apply(db, actor, 'personal', 6, { type: 'hideStory', id })
+  assert.equal(await read(withStory), null)
+  await apply(db, actor, 'personal', 7, { type: 'includeStory', id, permission: true })
+  assert.equal(await read(withStory), null)
+  await apply(db, actor, 'personal', 8, {
+    type: 'profile',
+    data: { ...src.profile, summary: 'never expose' },
+  })
+  await apply(db, actor, 'personal', 9, {
+    type: 'chapter',
+    id: original.data.chapters[0].id,
+    data: { ...src.chapters[0], role: 'never expose' },
+  })
+  assert.doesNotMatch(JSON.stringify(await read(without)), /never expose|midnight/)
+  assert.equal((await read(without)).copy.chapters.length, 1)
+  await apply(db, actor, 'personal', 10, {
+    type: 'chapter',
+    id: chapter,
+    data: { ...src.chapters[1], description: 'never expose' },
+  })
+  assert.equal(await read(without), null)
+  await apply(db, actor, 'personal', 11, { type: 'chapter', id: chapter, data: src.chapters[1] })
+  assert.equal(await read(without), null)
+})
+test('Employer concurrent edits and link issuance use one studio revision', async (t) => {
+  const db = await dbTest(t)
+  await apply(db, actor, 'personal', 0, {
+    type: 'import',
+    data: src.profile,
+    chapters: src.chapters,
+  })
+  const desk = await employerDesk(db, actor, { action: 'desk', mode: 'personal' })
+  const results = await Promise.allSettled([
+    employerDesk(db, actor, grantRequest(desk)),
+    apply(db, actor, 'personal', 1, {
+      type: 'profile',
+      data: { ...src.profile, summary: 'new private summary' },
+    }),
+  ])
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1)
+  assert.ok(results.find((r) => r.status === 'rejected').reason instanceof Conflict)
+  const latest = await employerDesk(db, actor, { action: 'desk', mode: 'personal' })
+  if (latest.links.length)
+    assert.equal(
+      (await openProfile(db, other, latest.links[0].token)).copy.profile.summary,
+      src.profile.summary,
+    )
+})
 test('D1 first save, reload, sample isolation, stale edit, concurrent edit, erasure', async (t) => {
   const db = await dbTest(t),
     space = partition('a', 'personal')

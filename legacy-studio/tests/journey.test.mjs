@@ -106,6 +106,7 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   const Dashboard = (await import('../app/revenue/dashboard.tsx')).default
   const Market = (await import('../app/marketplace/storefront.tsx')).default
   const Hub = (await import('../app/partners/hub.tsx')).default
+  const Profile22 = (await import('../app/employer/profile.tsx')).default
   const Stories = (await import('../app/stories/studio.tsx')).default
   const all = (s, root = document) => [...root.querySelectorAll(s)]
   const one = (s, root = document) => root.querySelector(s)
@@ -140,6 +141,7 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
     '/partners': Hub,
     '/interview': Room,
     '/stories': Stories,
+    '/employer': Profile22,
   }
   let root
   const mount = async (path = '/') => {
@@ -1744,6 +1746,113 @@ test('studio to interviewer and back, with independent reviewer and D1', async (
   await mount(saved21)
   has('The owner is checking the reviewer')
   assert(!btn('Prepare test checkout'))
+  actor = 'profile-owner'
+  await mount('/?mode=sample')
+  assert(one('a[href="/employer?mode=sample"]'))
+  await mount('/employer?mode=sample')
+  has('Sample preview')
+  assert(!btn('Share profile'))
+  await click('Newest first')
+  assert.match(text(one('.cg-timeline>li')), /Northline Systems/)
+  await click(/Team development/)
+  assert.equal(all('.cg-timeline>li').length, 2)
+  await click('Show all roles')
+  await click('What results are listed?')
+  has('12 sites')
+  await click('View Operations Director')
+  assert.equal(document.activeElement.id, 'cg-job-0')
+  await click('Clear question')
+  await set('Career question', 'Kubernetes')
+  await click('Ask question')
+  has('No clear match')
+  await set('Career question', 'Where did they coach?')
+  await click('Ask question')
+  assert.match(text(one('.cg-answer')), /Taught new technicians/)
+  await click('View Service Lead')
+  assert.equal(document.activeElement.id, 'cg-job-2')
+  assert.equal(one('#cg-job-2-details').hidden, false)
+  await click(/1996.*Service Lead/)
+  assert.equal(one('#cg-job-2-details').hidden, true)
+  await mount('/employer?mode=personal')
+  has('Start with a role')
+  assert(btn('Share profile').disabled)
+  const seeded22 = await request('/api/studio', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Webume-Action': 'studio' },
+    body: JSON.stringify({
+      mode: 'personal',
+      version: 0,
+      cmd: {
+        type: 'import',
+        data: {
+          name: 'Alex Sample',
+          title: 'Field lead',
+          location: 'Hidden location',
+          summary: 'Confidential report',
+          skills: ['Operations'],
+        },
+        chapters: ['First', 'Second'].map((role, i) => ({
+          role,
+          company: 'Company ' + i,
+          startDate: '200' + i,
+          endDate: '201' + i,
+          description: 'Operations at location ' + i,
+          metrics: [],
+          responsibilities: [],
+        })),
+      },
+    }),
+  })
+  assert.equal(seeded22.status, 200)
+  await mount('/employer?mode=personal')
+  await click('Customize')
+  await press(field('Summary'))
+  await press(field('Second'))
+  await click('Preview selection')
+  has('Company 0')
+  assert.doesNotMatch(text(document.body), /Confidential report|Company 1|Hidden location/)
+  await click('Share profile')
+  await set('Employer email', 'profile-viewer@example.org')
+  await set('Link lifetime', '7')
+  assert(btn('Create private link').disabled)
+  await check()
+  await click('Create private link')
+  has('Link created')
+  await click('Copy link')
+  has('copy it manually')
+  const shared22 = field('Link for').value
+  assert.match(shared22, /employer\?view=shared#[a-f0-9-]+$/)
+  await close()
+  await mount('/employer?mode=personal')
+  await click('Share profile')
+  has('Active links · 1')
+  actor = 'third-visitor'
+  await mount(shared22)
+  has('This link is unavailable')
+  assert(!text(document.body).includes('Alex Sample'))
+  actor = 'profile-viewer'
+  await mount(shared22)
+  has('Alex Sample')
+  has('Company 0')
+  assert(!btn('Share profile') && !btn('Customize'))
+  assert.doesNotMatch(
+    text(document.body),
+    /Confidential report|Company 1|Hidden location|example.org/,
+  )
+  await mount('/employer?view=shared')
+  has('Use the complete link')
+  actor = 'profile-owner'
+  await mount('/employer?mode=personal')
+  await click('Share profile')
+  await click('Revoke')
+  await click('Cancel')
+  await click('Revoke')
+  await click('Confirm revoke')
+  has('Link revoked')
+  has('Active links · 0')
+  actor = 'profile-viewer'
+  await mount(shared22)
+  has('This link is unavailable')
   console.log(
     'Total labels',
     buttons.size,

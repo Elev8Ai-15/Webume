@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { Case, Mode, Studio } from './studio.ts'
+import type { Case, Mode, Studio, Chapter } from './studio.ts'
 
 // Kept separate from case evidence, reviewer notes, employer identity and the ledger.
 const field = (max: number) => z.string().trim().max(max)
@@ -80,7 +80,7 @@ export function skillIdeas(n: Narrative, profile: string[]) {
     .slice(0, 6)
 }
 // An allow-list for the read-only employer page. IDs and provenance stay in the studio.
-export function employerStories(db: Studio, chapter: string): Narrative[] {
+export function approvedStories(db: Studio, chapter: string) {
   if (!db.chapters.some((j) => j.id === chapter)) return []
   return (db.stories || [])
     .filter(
@@ -90,23 +90,43 @@ export function employerStories(db: Studio, chapter: string): Narrative[] {
         db.cases.some((c) => c.chapter === chapter && c.id === s.id && c.status !== 'Withdrawn'),
     )
     .sort((a, b) => b.at - a.at)
-    .map((s) => narrative.parse(s.content))
-    .filter((s) => pendingStory(s).length === 0)
+    .map((s) => ({ id: s.id, content: narrative.parse(s.content) }))
+    .filter((s) => pendingStory(s.content).length === 0)
 }
 
-export function employerCopy(db: Studio) {
+export function employerStories(db: Studio, chapter: string): Narrative[] {
+  return approvedStories(db, chapter).map((s) => s.content)
+}
+
+export function publicRole(j: Chapter) {
+  return {
+    role: j.role,
+    company: j.company,
+    startDate: j.startDate,
+    endDate: j.endDate,
+    description: j.description,
+    responsibilities: j.responsibilities,
+    metrics: j.metrics.map(({ value, label }) => ({ value, label })),
+  }
+}
+export function careerSource(db: Studio) {
   const { name, title, location, summary, skills } = db.profile
   return {
     profile: { name, title, location, summary, skills },
     chapters: db.chapters.map((j) => ({
-      role: j.role,
-      company: j.company,
-      startDate: j.startDate,
-      endDate: j.endDate,
-      description: j.description,
-      responsibilities: j.responsibilities,
-      metrics: j.metrics.map(({ value, label }) => ({ value, label })),
-      stories: employerStories(db, j.id),
+      id: j.id,
+      ...publicRole(j),
+      stories: approvedStories(db, j.id),
+    })),
+  }
+}
+export function employerCopy(db: Studio) {
+  const { profile, chapters } = careerSource(db)
+  return {
+    profile,
+    chapters: chapters.map((j) => ({
+      ...publicRole(j),
+      stories: j.stories.map((s) => s.content),
     })),
   }
 }

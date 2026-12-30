@@ -70,6 +70,10 @@ export function Career({ tools: u }: { tools: Tools }) {
       <div className="bar">
         <h1>My Webume</h1>
         <div className="actions">
+          <a className="link story-entry" href={'/employer?mode=' + u.mode}>
+            <BriefcaseBusiness size={18} />
+            Employer profile
+          </a>
           <a className="link story-entry" href={storyUrl(u.mode)}>
             <Feather size={18} />
             Career stories

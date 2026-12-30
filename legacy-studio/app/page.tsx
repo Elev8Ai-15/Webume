@@ -375,6 +375,13 @@ export default function Home() {
                     Open stories <ChevronDown size={17} />
                   </span>
                 </a>
+                <a href={'/employer?mode=' + mode} className="story-banner">
+                  <BriefcaseBusiness size={22} aria-hidden="true" />
+                  <span>
+                    <b>Employer profile</b>
+                    <small>Explore your timeline and choose what to share.</small>
+                  </span>
+                </a>
                 <a href={'/executive?mode=' + mode} className="story-banner">
                   <LayoutDashboard aria-hidden="true" size={22} />
                   <span>
